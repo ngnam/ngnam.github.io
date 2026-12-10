@@ -545,4 +545,171 @@ GO
   
 </textarea>
 
+<br />
+begin try catch
+
+<textarea id="story11" name="story11" rows="5" cols="33">
+It was a dark and stormy night...
+
+CREATE OR ALTER PROCEDURE dbo.usp_SyncTableData
+    @SyncTableId  INT,
+    @BatchSize    INT = 5000,
+    @AffectedRows INT = 0 OUTPUT,
+    @SyncStatus   INT = 2 OUTPUT,           -- 1 = Success, 2 = Error, 3 = Skip
+    @ErrorMessage NVARCHAR(MAX) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    SET @AffectedRows = 0;
+    SET @SyncStatus = 2;
+    SET @ErrorMessage = NULL;
+
+    -- ... (phần 1 -> 5 giữ nguyên như bản trước) ...
+
+    BEGIN TRY
+        -- ... toàn bộ logic đồng bộ ...
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID(N'tempdb..#CurrentBatch') IS NOT NULL
+            DROP TABLE #CurrentBatch;
+
+        IF @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+
+        SET @SyncStatus = 2;
+        SET @ErrorMessage = ERROR_MESSAGE();
+    END CATCH
+END
+GO
+
+</textarea>
+
+syncdatâtble repo
+<textarea id="story12" name="story12" rows="5" cols="33">
+It was a dark and stormy night...
+public async Task<SyncTableResult> SyncTableDataAsync(
+    int syncTableId,
+    int batchSize = 5000,
+    int commandTimeoutSeconds = 600,
+    CancellationToken cancellationToken = default)
+{
+    var dbContext = await GetDbContextAsync();
+    var previousTimeout = dbContext.Database.GetCommandTimeout();
+
+    try
+    {
+        dbContext.Database.SetCommandTimeout(commandTimeoutSeconds);
+
+        var syncTableIdParam = new SqlParameter("@SyncTableId", SqlDbType.Int) { Value = syncTableId };
+        var batchSizeParam = new SqlParameter("@BatchSize", SqlDbType.Int) { Value = batchSize };
+        var affectedRowsParam = new SqlParameter("@AffectedRows", SqlDbType.Int)
+        {
+            Direction = ParameterDirection.Output
+        };
+        var syncStatusParam = new SqlParameter("@SyncStatus", SqlDbType.Int)
+        {
+            Direction = ParameterDirection.Output
+        };
+        var errorMessageParam = new SqlParameter("@ErrorMessage", SqlDbType.NVarChar, -1)
+        {
+            Direction = ParameterDirection.Output
+        };
+
+        await dbContext.Database.ExecuteSqlRawAsync(
+            "EXEC dbo.usp_SyncTableData @SyncTableId = @SyncTableId, @BatchSize = @BatchSize, @AffectedRows = @AffectedRows OUTPUT, @SyncStatus = @SyncStatus OUTPUT, @ErrorMessage = @ErrorMessage OUTPUT;",
+            [syncTableIdParam, batchSizeParam, affectedRowsParam, syncStatusParam, errorMessageParam],
+            cancellationToken);
+
+        var affectedRows = affectedRowsParam.Value is int rows ? rows : 0;
+        var statusCode = syncStatusParam.Value is int code ? code : (int)SyncStatus.Error;
+        var status = Enum.IsDefined(typeof(SyncStatus), statusCode)
+            ? (SyncStatus)statusCode
+            : SyncStatus.Error;
+
+        var errorMessage = status == SyncStatus.Error
+            ? (errorMessageParam.Value is string err && !string.IsNullOrWhiteSpace(err)
+                ? err
+                : "Stored usp_SyncTableData trả về trạng thái Error.")
+            : null;
+
+        return new SyncTableResult(syncTableId, affectedRows, status, errorMessage);
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        _logger.LogWarning("Hủy đồng bộ SyncTableId={SyncTableId} theo CancellationToken.", syncTableId);
+        throw;
+    }
+    catch (Exception ex)
+    {
+        _logger.LogError(ex, "Ngoại lệ khi gọi usp_SyncTableData cho SyncTableId={SyncTableId}.", syncTableId);
+        return new SyncTableResult(syncTableId, 0, SyncStatus.Error, ex.Message);
+    }
+    finally
+    {
+        dbContext.Database.SetCommandTimeout(previousTimeout);
+    }
+}
+
+</textarea>
+
+
+update job
+
+<textarea id="story13" name="story13" rows="5" cols="33">
+It was a dark and stormy night...
+var index = 0;
+var errorCount = 0;
+
+while (index < tableIds.Count && !ct.IsCancellationRequested)
+{
+    var syncTableId = tableIds[index++];
+
+    try
+    {
+        using var itemUow = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: false);
+
+        var result = await _syncRepository.SyncTableDataAsync(
+            syncTableId: syncTableId,
+            batchSize: 5000,
+            commandTimeoutSeconds: 600,
+            cancellationToken: ct);
+
+        await itemUow.CompleteAsync(ct);
+
+        if (result.Status == SyncStatus.Error)
+        {
+            errorCount++;
+            _logger.LogWarning(
+                "SyncTableId={SyncTableId} lỗi: {ErrorMessage} -> chuyển sang bảng tiếp theo.",
+                result.SyncTableId,
+                result.ErrorMessage);
+        }
+        else
+        {
+            _logger.LogInformation(
+                "SyncTableId={SyncTableId}, Status={Status}, AffectedRows={AffectedRows}",
+                result.SyncTableId,
+                result.Status,
+                result.AffectedRows);
+        }
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+    {
+        _logger.LogWarning("Quartz job bị hủy tại SyncTableId={SyncTableId}.", syncTableId);
+        throw;
+    }
+    catch (Exception ex)
+    {
+        errorCount++;
+        _logger.LogError(
+            ex,
+            "Lỗi ngoại lệ ở vòng lặp Quartz tại SyncTableId={SyncTableId} -> chuyển sang bảng tiếp theo.",
+            syncTableId);
+    }
+}
+
+</textarea>
+
 </body></html>
