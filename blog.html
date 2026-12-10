@@ -1,1 +1,548 @@
-<!DOCTYPE html><html lang="en"><head><meta charSet="utf-8"/><link rel="apple-touch-icon" sizes="512x512" href="/android-chrome-512x512.png"/><link rel="apple-touch-icon" sizes="192x192" href="/android-chrome-192x192.png"/><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"/><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"/><link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png"/><link rel="manifest" href="/site.webmanifest"/><meta name="viewport" content="width=device-width, initial-scale"/><meta property="og:image" content="/images/girl-g06b208c73_1920.jpg"/><meta name="og:title" content="Web Development Tips"/><meta name="twitter:card" content="summary_large_image"/><title>Blog - Web Development Tips</title><meta name="description" content="Blog - Web Development Tips"/><meta name="next-head-count" content="13"/><link rel="preload" href="/_next/static/css/d3e36e3a14a42cbe.css" as="style"/><link rel="stylesheet" href="/_next/static/css/d3e36e3a14a42cbe.css" data-n-g=""/><link rel="preload" href="/_next/static/css/566314dd5c07a935.css" as="style"/><link rel="stylesheet" href="/_next/static/css/566314dd5c07a935.css" data-n-p=""/><noscript data-n-css=""></noscript><script defer="" nomodule="" src="/_next/static/chunks/polyfills-5cd94c89d3acac5f.js"></script><script src="/_next/static/chunks/webpack-4eee86e5287c73f4.js" defer=""></script><script src="/_next/static/chunks/framework-91d7f78b5b4003c8.js" defer=""></script><script src="/_next/static/chunks/main-95512896ca949b2d.js" defer=""></script><script src="/_next/static/chunks/pages/_app-e73538f203494ea7.js" defer=""></script><script src="/_next/static/chunks/996-ef7b2d64ed0a7d94.js" defer=""></script><script src="/_next/static/chunks/pages/blog-3c9a979d8e9a86f9.js" defer=""></script><script src="/_next/static/Uqio8eY-xRuLfgokezpJz/_buildManifest.js" defer=""></script><script src="/_next/static/Uqio8eY-xRuLfgokezpJz/_ssgManifest.js" defer=""></script><script src="/_next/static/Uqio8eY-xRuLfgokezpJz/_middlewareManifest.js" defer=""></script></head><body><div id="__next" data-reactroot=""><div class="layout_container__fbLkO"><header class="layout_header__kY0Lt"><a href="/"><img priority="true" src="/images/logo.png" class="layout_profileImage__u3TLD utils_borderCircle__s2nTm" height="144" width="144" alt="NamNguyen&#x27;s Dev Card"/></a><ul class="layout_menu__rRyk8"><li><a class="layout_menu_li_active__qFtf9" href="/blog">Blog</a></li><li><a href="/generator/css">CSS generator Tools</a></li></ul></header><main class="layout_main__o_HW1"><article><h1 class="utils_headingMd__gD1Ok">Blog title</h1><p class="utils_headingMdDescription__z_UXD">(This is a sample blog.)</p></article></main><div class="layout_backToHome__9sjx_"><a href="/">← Back to home</a></div><footer class="layout_footer__dka_2"><h3>Made with ❤️ Nam Nguyen Van</h3><div class="layout_footer_about__iWk8G"><a href="/about">About</a><a href="https://github.com/ngnam" target="_blank">GitHub</a><a href="https://codepen.io/ngnam" target="_blank">CodePen</a><a href="#">Twitter</a></div><p>© <!-- -->2022</p></footer></div></div><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{}},"page":"/blog","query":{},"buildId":"Uqio8eY-xRuLfgokezpJz","nextExport":true,"autoExport":true,"isFallback":false,"scriptLoader":[]}</script></body></html>
+<!DOCTYPE html><html lang="en"><head><meta charSet="utf-8"/><link rel="apple-touch-icon" sizes="512x512" href="/android-chrome-512x512.png"/><link rel="apple-touch-icon" sizes="192x192" href="/android-chrome-192x192.png"/><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"/><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"/><link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png"/><link rel="manifest" href="/site.webmanifest"/><meta name="viewport" content="width=device-width, initial-scale"/><meta property="og:image" content="/images/girl-g06b208c73_1920.jpg"/><meta name="og:title" content="Web Development Tips"/><meta name="twitter:card" content="summary_large_image"/><title>Blog - Web Development Tips</title><meta name="description" content="Blog - Web Development Tips"/><meta name="next-head-count" content="13"/><link rel="preload" href="/_next/static/css/d3e36e3a14a42cbe.css" as="style"/><link rel="stylesheet" href="/_next/static/css/d3e36e3a14a42cbe.css" data-n-g=""/><link rel="preload" href="/_next/static/css/566314dd5c07a935.css" as="style"/><link rel="stylesheet" href="/_next/static/css/566314dd5c07a935.css" data-n-p=""/><noscript data-n-css=""></noscript><script defer="" nomodule="" src="/_next/static/chunks/polyfills-5cd94c89d3acac5f.js"></script><script src="/_next/static/chunks/webpack-4eee86e5287c73f4.js" defer=""></script><script src="/_next/static/chunks/framework-91d7f78b5b4003c8.js" defer=""></script><script src="/_next/static/chunks/main-95512896ca949b2d.js" defer=""></script><script src="/_next/static/chunks/pages/_app-e73538f203494ea7.js" defer=""></script><script src="/_next/static/chunks/996-ef7b2d64ed0a7d94.js" defer=""></script><script src="/_next/static/chunks/pages/blog-3c9a979d8e9a86f9.js" defer=""></script><script src="/_next/static/Uqio8eY-xRuLfgokezpJz/_buildManifest.js" defer=""></script><script src="/_next/static/Uqio8eY-xRuLfgokezpJz/_ssgManifest.js" defer=""></script><script src="/_next/static/Uqio8eY-xRuLfgokezpJz/_middlewareManifest.js" defer=""></script></head><body><div id="__next" data-reactroot=""><div class="layout_container__fbLkO"><header class="layout_header__kY0Lt"><a href="/"><img priority="true" src="/images/logo.png" class="layout_profileImage__u3TLD utils_borderCircle__s2nTm" height="144" width="144" alt="NamNguyen&#x27;s Dev Card"/></a><ul class="layout_menu__rRyk8"><li><a class="layout_menu_li_active__qFtf9" href="/blog">Blog</a></li><li><a href="/generator/css">CSS generator Tools</a></li></ul></header><main class="layout_main__o_HW1"><article><h1 class="utils_headingMd__gD1Ok">Blog title</h1><p class="utils_headingMdDescription__z_UXD">(This is a sample blog.)</p></article></main><div class="layout_backToHome__9sjx_"><a href="/">← Back to home</a></div><footer class="layout_footer__dka_2"><h3>Made with ❤️ Nam Nguyen Van</h3><div class="layout_footer_about__iWk8G"><a href="/about">About</a><a href="https://github.com/ngnam" target="_blank">GitHub</a><a href="https://codepen.io/ngnam" target="_blank">CodePen</a><a href="#">Twitter</a></div><p>© <!-- -->2022</p></footer></div></div><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{}},"page":"/blog","query":{},"buildId":"Uqio8eY-xRuLfgokezpJz","nextExport":true,"autoExport":true,"isFallback":false,"scriptLoader":[]}</script>
+
+  
+<textarea id="story1" name="story1" rows="5" cols="33">
+[DisallowConcurrentExecution]
+public sealed class DataSyncJob : IJob
+{
+    private readonly IUnitOfWorkManager _unitOfWorkManager;
+    private readonly ISyncConfigRepository _configRepository;
+    private readonly SyncExecutionRepository _syncRepository;
+    private readonly ILogger<DataSyncJob> _logger;
+
+    public DataSyncJob(
+        IUnitOfWorkManager unitOfWorkManager,
+        ISyncConfigRepository configRepository,
+        SyncExecutionRepository syncRepository,
+        ILogger<DataSyncJob> logger)
+    {
+        _unitOfWorkManager = unitOfWorkManager;
+        _configRepository = configRepository;
+        _syncRepository = syncRepository;
+        _logger = logger;
+    }
+
+    public async Task Execute(IJobExecutionContext context)
+    {
+        var ct = context.CancellationToken;
+        List<int> tableIds;
+
+        using (var listUow = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: false))
+        {
+            tableIds = await _configRepository.GetActiveSyncTableIdsAsync(ct);
+            await listUow.CompleteAsync(ct);
+        }
+
+        var index = 0;
+        while (index < tableIds.Count && !ct.IsCancellationRequested)
+        {
+            var syncTableId = tableIds[index];
+            index++;
+
+            using var itemUow = _unitOfWorkManager.Begin(requiresNew: true, isTransactional: false);
+
+            var result = await _syncRepository.SyncTableDataAsync(
+                syncTableId: syncTableId,
+                batchSize: 5000,
+                cancellationToken: ct);
+
+            await itemUow.CompleteAsync(ct);
+
+            _logger.LogInformation(
+                "SyncTableId={SyncTableId}, Status={Status}, AffectedRows={AffectedRows}",
+                result.SyncTableId,
+                result.Status,
+                result.AffectedRows);
+        }
+    }
+}
+
+</textarea>
+
+
+
+<textarea id="story2" name="story2" rows="5" cols="33">
+_dbContext.Database.SetCommandTimeout(TimeSpan.FromMinutes(15)); // hoặc cấu hình mặc định trong OnConfiguring / AddDbContext
+
+using System.Data;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Volo.Abp.Domain.Repositories.EntityFrameworkCore;
+using Volo.Abp.EntityFrameworkCore;
+
+public sealed class SyncExecutionRepository : EfCoreRepository<AppDbContext, SyncTableConfig, int>
+{
+    public SyncExecutionRepository(IDbContextProvider<AppDbContext> dbContextProvider)
+        : base(dbContextProvider)
+    {
+    }
+
+    public async Task<SyncTableResult> SyncTableDataAsync(
+        int syncTableId,
+        int batchSize = 5000,
+        CancellationToken cancellationToken = default)
+    {
+        var dbContext = await GetDbContextAsync();
+
+        var syncTableIdParam = new SqlParameter("@SyncTableId", SqlDbType.Int) { Value = syncTableId };
+        var batchSizeParam = new SqlParameter("@BatchSize", SqlDbType.Int) { Value = batchSize };
+        var affectedRowsParam = new SqlParameter("@AffectedRows", SqlDbType.Int)
+        {
+            Direction = ParameterDirection.Output
+        };
+        var syncStatusParam = new SqlParameter("@SyncStatus", SqlDbType.Int)
+        {
+            Direction = ParameterDirection.Output
+        };
+
+        await dbContext.Database.ExecuteSqlRawAsync(
+            "EXEC dbo.usp_SyncTableData @SyncTableId = @SyncTableId, @BatchSize = @BatchSize, @AffectedRows = @AffectedRows OUTPUT, @SyncStatus = @SyncStatus OUTPUT;",
+            [syncTableIdParam, batchSizeParam, affectedRowsParam, syncStatusParam],
+            cancellationToken);
+
+        var affectedRows = affectedRowsParam.Value is int rows ? rows : 0;
+        var statusCode = syncStatusParam.Value is int code ? code : (int)SyncStatus.Error;
+        var status = Enum.IsDefined(typeof(SyncStatus), statusCode) ? (SyncStatus)statusCode : SyncStatus.Error;
+
+        return new SyncTableResult(syncTableId, affectedRows, status);
+    }
+}
+
+  
+</textarea>
+
+
+<textarea id="story3" name="story3" rows="5" cols="33">
+DECLARE @Rows INT, @Status INT;
+
+EXEC dbo.usp_STD
+    @SyncTableId  = 1,
+    @BatchSize    = 5000,
+    @AffectedRows = @Rows OUTPUT,
+    @SyncStatus   = @Status OUTPUT;
+
+SELECT
+    @Rows AS AffectedRows,
+    @Status AS SyncStatus,
+    CASE @Status
+        WHEN 1 THEN N'Success'
+        WHEN 2 THEN N'Error'
+        WHEN 3 THEN N'Skip'
+    END AS StatusText;
+
+CREATE OR ALTER PROCEDURE dbo.usp_STD
+    @SyncTableId  INT,
+    @BatchSize    INT = 5000,
+    @AffectedRows INT = 0 OUTPUT,
+    @SyncStatus   INT = 2 OUTPUT -- 1 = Success, 2 = Error, 3 = Skip
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    SET @AffectedRows = 0;
+    SET @SyncStatus = 2; -- Mặc định Error cho tới khi hoàn tất thành công
+
+    -- 1. Lấy cấu hình bảng cần đồng bộ
+    DECLARE
+        @SourceTable         NVARCHAR(256),
+        @TargetTable         NVARCHAR(256),
+        @SyncMode            INT,
+        @BatchColumn         NVARCHAR(128),
+        @CustomJoinCondition NVARCHAR(MAX),
+        @IsActive            BIT;
+
+    SELECT
+        @SourceTable         = SourceTable,
+        @TargetTable         = TargetTable,
+        @SyncMode            = ISNULL(SyncMode, 1),
+        @BatchColumn         = NULLIF(LTRIM(RTRIM(BatchColumn)), N''),
+        @CustomJoinCondition = NULLIF(LTRIM(RTRIM(CustomJoinCondition)), N''),
+        @IsActive            = IsActive
+    FROM dbo.SyncTables
+    WHERE SyncTableId = @SyncTableId;
+
+    IF @SourceTable IS NULL OR @IsActive <> 1
+    BEGIN
+        SET @SyncStatus = 3; -- Bảng không tồn tại hoặc đang tắt -> Skip
+        RETURN;
+    END
+
+    IF @BatchSize IS NULL OR @BatchSize <= 0
+        SET @BatchSize = 5000;
+
+    BEGIN TRY
+        -- 2. Chuẩn hóa tên bảng nguồn / bảng đích [Server].[DB].[Schema].[Table]
+        DECLARE @SrcFullName NVARCHAR(512) = CONCAT_WS(
+            N'.',
+            QUOTENAME(PARSENAME(@SourceTable, 4)),
+            QUOTENAME(PARSENAME(@SourceTable, 3)),
+            QUOTENAME(ISNULL(PARSENAME(@SourceTable, 2), N'dbo')),
+            QUOTENAME(PARSENAME(@SourceTable, 1))
+        );
+
+        DECLARE @TgtFullName NVARCHAR(512) = CONCAT_WS(
+            N'.',
+            QUOTENAME(PARSENAME(@TargetTable, 4)),
+            QUOTENAME(PARSENAME(@TargetTable, 3)),
+            QUOTENAME(ISNULL(PARSENAME(@TargetTable, 2), N'dbo')),
+            QUOTENAME(PARSENAME(@TargetTable, 1))
+        );
+
+        IF PARSENAME(@SourceTable, 1) IS NULL OR PARSENAME(@TargetTable, 1) IS NULL
+            RAISERROR(N'Tên SourceTable hoặc TargetTable không hợp lệ.', 16, 1);
+
+        -- 3. Build các biểu thức mapping từ Sync_FieldMapping
+        DECLARE
+            @JoinCond      NVARCHAR(MAX),
+            @NotExistsCond NVARCHAR(MAX),
+            @FirstPkCol    NVARCHAR(128),
+            @PkSelectCols  NVARCHAR(MAX),
+            @PkJoinBatch   NVARCHAR(MAX),
+            @DiffCond      NVARCHAR(MAX),
+            @UpdateSet     NVARCHAR(MAX),
+            @InsertCols    NVARCHAR(MAX),
+            @InsertVals    NVARCHAR(MAX);
+
+        SELECT TOP (1) @FirstPkCol = SourceColumn
+        FROM dbo.Sync_FieldMapping
+        WHERE SyncTableId = @SyncTableId AND IsPrimaryKey = 1 AND IsActive = 1
+        ORDER BY FieldMappingId ASC;
+
+        SELECT
+            @JoinCond      = STRING_AGG(N'T.' + QUOTENAME(TargetColumn) + N' = S.' + QUOTENAME(SourceColumn), N' AND '),
+            @NotExistsCond = STRING_AGG(N'T2.' + QUOTENAME(TargetColumn) + N' = S.' + QUOTENAME(SourceColumn), N' AND '),
+            @PkSelectCols  = STRING_AGG(N'S.' + QUOTENAME(SourceColumn) + N' AS ' + QUOTENAME(SourceColumn), N', '),
+            @PkJoinBatch   = STRING_AGG(N'S.' + QUOTENAME(SourceColumn) + N' = B.' + QUOTENAME(SourceColumn), N' AND ')
+        FROM dbo.Sync_FieldMapping
+        WHERE SyncTableId = @SyncTableId AND IsPrimaryKey = 1 AND IsActive = 1;
+
+        SELECT
+            @DiffCond = STRING_AGG(
+                N'(S.' + QUOTENAME(SourceColumn) + N' <> T.' + QUOTENAME(TargetColumn)
+                + N' OR (S.' + QUOTENAME(SourceColumn) + N' IS NULL AND T.' + QUOTENAME(TargetColumn) + N' IS NOT NULL)'
+                + N' OR (S.' + QUOTENAME(SourceColumn) + N' IS NOT NULL AND T.' + QUOTENAME(TargetColumn) + N' IS NULL))',
+                N' OR '
+            ),
+            @UpdateSet = STRING_AGG(
+                N'T.' + QUOTENAME(TargetColumn) + N' = S.' + QUOTENAME(SourceColumn),
+                N', '
+            )
+        FROM dbo.Sync_FieldMapping
+        WHERE SyncTableId = @SyncTableId AND IsPrimaryKey = 0 AND IsActive = 1;
+
+        SELECT
+            @InsertCols = STRING_AGG(QUOTENAME(TargetColumn), N', '),
+            @InsertVals = STRING_AGG(N'S.' + QUOTENAME(SourceColumn), N', ')
+        FROM dbo.Sync_FieldMapping
+        WHERE SyncTableId = @SyncTableId AND IsActive = 1;
+
+        IF @JoinCond IS NULL OR @InsertCols IS NULL OR @FirstPkCol IS NULL
+            RAISERROR(N'Thiếu cấu hình khóa chính hoặc cột mapping cho SyncTableId %d.', 16, 1, @SyncTableId);
+
+        -- 4. Chuẩn bị câu lệnh UPDATE và INSERT có cộng dồn @AffectedRows
+        DECLARE @SrcWhere   NVARCHAR(MAX) = ISNULL(N' WHERE ' + @CustomJoinCondition, N'');
+        DECLARE @UpdateJoin NVARCHAR(MAX) = CASE
+            WHEN @CustomJoinCondition IS NOT NULL THEN N'(' + @JoinCond + N') AND (' + @CustomJoinCondition + N')'
+            ELSE @JoinCond
+        END;
+
+        DECLARE @BatchJoinClause NVARCHAR(MAX) = CASE
+            WHEN @SyncMode = 2 THEN N'INNER JOIN #CurrentBatch AS B ON ' + @PkJoinBatch
+            ELSE N''
+        END;
+
+        DECLARE @UpdateSql NVARCHAR(MAX) = CASE
+            WHEN @DiffCond IS NOT NULL AND @UpdateSet IS NOT NULL THEN N'
+                UPDATE T
+                SET ' + @UpdateSet + N'
+                FROM ' + @TgtFullName + N' AS T
+                INNER JOIN ' + @SrcFullName + N' AS S
+                    ON ' + @UpdateJoin + N'
+                ' + @BatchJoinClause + N'
+                WHERE ' + @DiffCond + N';
+                SET @TotalRows = @TotalRows + @@ROWCOUNT;'
+            ELSE N''
+        END;
+
+        DECLARE @InsertSql NVARCHAR(MAX) = N'
+            INSERT INTO ' + @TgtFullName + N' (' + @InsertCols + N')
+            SELECT ' + @InsertVals + N'
+            FROM ' + @SrcFullName + N' AS S
+            ' + @BatchJoinClause + N'
+            ' + @SrcWhere + CASE WHEN @SrcWhere = N'' THEN N' WHERE ' ELSE N' AND ' END + N'NOT EXISTS (
+                SELECT 1
+                FROM ' + @TgtFullName + N' AS T2
+                WHERE ' + @NotExistsCond + N'
+            );
+            SET @TotalRows = @TotalRows + @@ROWCOUNT;';
+
+        -- Mode 1: Full set-based
+        IF @SyncMode = 1
+        BEGIN
+            DECLARE @FullSql NVARCHAR(MAX) = N'
+                DECLARE @TotalRows INT = 0;
+                ' + @UpdateSql + @InsertSql + N'
+                SET @OutRows = @TotalRows;';
+
+            EXEC sp_executesql
+                @FullSql,
+                N'@OutRows INT OUTPUT',
+                @OutRows = @AffectedRows OUTPUT;
+
+            SET @SyncStatus = CASE WHEN @AffectedRows > 0 THEN 1 ELSE 3 END;
+            RETURN;
+        END
+
+        -- 5. Mode 2: Keyset pagination theo cột mốc
+        DECLARE @KeyCol NVARCHAR(128) = COALESCE(@BatchColumn, @FirstPkCol);
+        DECLARE @KeyColQuoted NVARCHAR(130) = QUOTENAME(@KeyCol);
+
+        DECLARE @KeyDataType NVARCHAR(128);
+        DECLARE @SrcDb NVARCHAR(128) = PARSENAME(@SourceTable, 3);
+
+        DECLARE @MetaSql NVARCHAR(MAX) = CASE
+            WHEN @SrcDb IS NOT NULL THEN
+                N'SELECT TOP (1) @dt = SYSTEM_TYPE_NAME FROM ' + QUOTENAME(@SrcDb) + N'.sys.dm_exec_describe_first_result_set(N''SELECT TOP (0) ' + @KeyColQuoted + N' FROM ' + @SrcFullName + N''', NULL, 0);'
+            ELSE
+                N'SELECT TOP (1) @dt = SYSTEM_TYPE_NAME FROM sys.dm_exec_describe_first_result_set(N''SELECT TOP (0) ' + @KeyColQuoted + N' FROM ' + @SrcFullName + N''', NULL, 0);'
+        END;
+
+        EXEC sp_executesql @MetaSql, N'@dt NVARCHAR(128) OUTPUT', @dt = @KeyDataType OUTPUT;
+
+        IF @KeyDataType IS NULL
+            RAISERROR(N'Không xác định được kiểu dữ liệu của cột mốc [%s].', 16, 1, @KeyCol);
+
+        DECLARE @KeyFilterBase NVARCHAR(MAX) = CASE
+            WHEN @CustomJoinCondition IS NOT NULL THEN N' WHERE (' + @CustomJoinCondition + N')'
+            ELSE N''
+        END;
+
+        DECLARE @KeyFilterNext NVARCHAR(MAX) = CASE
+            WHEN @CustomJoinCondition IS NOT NULL
+                THEN N' WHERE (' + @CustomJoinCondition + N') AND S.' + @KeyColQuoted + N' > @LastKey'
+            ELSE N' WHERE S.' + @KeyColQuoted + N' > @LastKey'
+        END;
+
+        DECLARE @LoopSql NVARCHAR(MAX) = N'
+            DECLARE @LastKey ' + @KeyDataType + N' = NULL;
+            DECLARE @BatchCount INT;
+            DECLARE @TotalRows INT = 0;
+
+            WHILE 1 = 1
+            BEGIN
+                IF OBJECT_ID(N''tempdb..#CurrentBatch'') IS NOT NULL
+                    DROP TABLE #CurrentBatch;
+
+                IF @LastKey IS NULL
+                BEGIN
+                    SELECT TOP (@BatchSize) ' + @PkSelectCols + N', S.' + @KeyColQuoted + N' AS __KeyVal
+                    INTO #CurrentBatch
+                    FROM ' + @SrcFullName + N' AS S'
+                    + @KeyFilterBase + N'
+                    ORDER BY S.' + @KeyColQuoted + N' ASC;
+                END
+                ELSE
+                BEGIN
+                    SELECT TOP (@BatchSize) ' + @PkSelectCols + N', S.' + @KeyColQuoted + N' AS __KeyVal
+                    INTO #CurrentBatch
+                    FROM ' + @SrcFullName + N' AS S'
+                    + @KeyFilterNext + N'
+                    ORDER BY S.' + @KeyColQuoted + N' ASC;
+                END;
+
+                SELECT @BatchCount = COUNT(1) FROM #CurrentBatch;
+                IF @BatchCount = 0 BREAK;
+
+                ' + @UpdateSql + N'
+                ' + @InsertSql + N'
+
+                SELECT @LastKey = MAX(__KeyVal) FROM #CurrentBatch;
+            END;
+
+            IF OBJECT_ID(N''tempdb..#CurrentBatch'') IS NOT NULL
+                DROP TABLE #CurrentBatch;
+
+            SET @OutRows = @TotalRows;';
+
+        EXEC sp_executesql
+            @LoopSql,
+            N'@BatchSize INT, @OutRows INT OUTPUT',
+            @BatchSize = @BatchSize,
+            @OutRows = @AffectedRows OUTPUT;
+
+        SET @SyncStatus = CASE WHEN @AffectedRows > 0 THEN 1 ELSE 3 END;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID(N'tempdb..#CurrentBatch') IS NOT NULL
+            DROP TABLE #CurrentBatch;
+
+        IF @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+
+        SET @SyncStatus = 2; -- Error
+        -- Nếu muốn ném lỗi ra ngoài thay vì nuốt lỗi, bật dòng dưới:
+        -- THROW;
+    END CATCH
+END
+GO
+
+</textarea>
+
+
+<textarea id="story4" name="story4" rows="5" cols="33">
+
+CREATE OR ALTER PROCEDURE dbo.usp_GFM
+    @SyncTableId INT,
+    @Overwrite BIT = 0 -- 0: chỉ thêm mapping chưa có; 1: xóa mapping cũ của bảng rồi sinh lại
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE
+        @SourceTable NVARCHAR(256),
+        @TargetTable NVARCHAR(256);
+
+    SELECT
+        @SourceTable = SourceTable,
+        @TargetTable = TargetTable
+    FROM dbo.SyncTables
+    WHERE SyncTableId = @SyncTableId;
+
+    IF @SourceTable IS NULL OR @TargetTable IS NULL
+    BEGIN
+        RAISERROR(N'Không tìm thấy cấu hình SyncTableId %d trong dbo.SyncTables.', 16, 1, @SyncTableId);
+        RETURN;
+    END
+
+    -- Parse tên 4 phần: [Server].[Database].[Schema].[TableOrView]
+    DECLARE
+        @SrcServer NVARCHAR(128) = PARSENAME(@SourceTable, 4),
+        @SrcDb     NVARCHAR(128) = PARSENAME(@SourceTable, 3),
+        @SrcSchema NVARCHAR(128) = ISNULL(PARSENAME(@SourceTable, 2), N'dbo'),
+        @SrcName   NVARCHAR(128) = PARSENAME(@SourceTable, 1),
+        @TgtServer NVARCHAR(128) = PARSENAME(@TargetTable, 4),
+        @TgtDb     NVARCHAR(128) = PARSENAME(@TargetTable, 3),
+        @TgtSchema NVARCHAR(128) = ISNULL(PARSENAME(@TargetTable, 2), N'dbo'),
+        @TgtName   NVARCHAR(128) = PARSENAME(@TargetTable, 1);
+
+    IF @SrcName IS NULL OR @TgtName IS NULL
+    BEGIN
+        RAISERROR(N'Tên SourceTable hoặc TargetTable không hợp lệ.', 16, 1);
+        RETURN;
+    END
+
+    IF @SrcServer IS NOT NULL OR @TgtServer IS NOT NULL
+    BEGIN
+        RAISERROR(N'Hiện tại stored hỗ trợ đọc metadata trực tiếp trên cùng instance.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @SrcDbPrefix NVARCHAR(260) = CASE WHEN @SrcDb IS NOT NULL THEN QUOTENAME(@SrcDb) + N'.' ELSE N'' END;
+    DECLARE @TgtDbPrefix NVARCHAR(260) = CASE WHEN @TgtDb IS NOT NULL THEN QUOTENAME(@TgtDb) + N'.' ELSE N'' END;
+
+    BEGIN TRY
+        IF @Overwrite = 1
+        BEGIN
+            DELETE FROM dbo.Sync_FieldMapping
+            WHERE SyncTableId = @SyncTableId;
+        END
+
+        -- Chuẩn hóa tên cột (lower + bỏ dấu '_' và khoảng trắng) để khớp tên lệch nhau như Emp_Id <-> EmpId
+        DECLARE @Sql NVARCHAR(MAX) = N'
+        ;WITH SrcCols AS (
+            SELECT
+                c.name AS ColumnName,
+                REPLACE(REPLACE(LOWER(c.name), N''_'', N''''), N'' '', N'''') AS NormName,
+                c.column_id,
+                CASE
+                    WHEN o.type = N''U'' AND ic.column_id IS NOT NULL THEN CAST(1 AS BIT)
+                    ELSE CAST(0 AS BIT)
+                END AS IsPrimaryKey
+            FROM ' + @SrcDbPrefix + N'sys.columns AS c
+            INNER JOIN ' + @SrcDbPrefix + N'sys.objects AS o
+                ON c.object_id = o.object_id
+            INNER JOIN ' + @SrcDbPrefix + N'sys.schemas AS s
+                ON o.schema_id = s.schema_id
+            LEFT JOIN ' + @SrcDbPrefix + N'sys.indexes AS i
+                ON o.type = N''U'' AND o.object_id = i.object_id AND i.is_primary_key = 1
+            LEFT JOIN ' + @SrcDbPrefix + N'sys.index_columns AS ic
+                ON i.object_id = ic.object_id AND i.index_id = ic.index_id AND c.column_id = ic.column_id
+            WHERE s.name = @SrcSchema
+              AND o.name = @SrcName
+              AND o.type IN (N''U'', N''V'')
+        ),
+        TgtCols AS (
+            SELECT
+                c.name AS ColumnName,
+                REPLACE(REPLACE(LOWER(c.name), N''_'', N''''), N'' '', N'''') AS NormName,
+                c.column_id
+            FROM ' + @TgtDbPrefix + N'sys.columns AS c
+            INNER JOIN ' + @TgtDbPrefix + N'sys.objects AS o
+                ON c.object_id = o.object_id
+            INNER JOIN ' + @TgtDbPrefix + N'sys.schemas AS s
+                ON o.schema_id = s.schema_id
+            WHERE s.name = @TgtSchema
+              AND o.name = @TgtName
+              AND o.type IN (N''U'', N''V'')
+        ),
+        MatchedPairs AS (
+            SELECT
+                sc.ColumnName AS SourceColumn,
+                tc.ColumnName AS TargetColumn,
+                sc.IsPrimaryKey,
+                sc.column_id,
+                ROW_NUMBER() OVER (PARTITION BY sc.ColumnName ORDER BY tc.column_id) AS RnSrc,
+                ROW_NUMBER() OVER (PARTITION BY tc.ColumnName ORDER BY sc.column_id) AS RnTgt
+            FROM SrcCols AS sc
+            INNER JOIN TgtCols AS tc
+                ON sc.NormName = tc.NormName
+        )
+        INSERT INTO dbo.Sync_FieldMapping (
+            SyncTableId,
+            SourceColumn,
+            TargetColumn,
+            IsPrimaryKey,
+            IsActive
+        )
+        SELECT
+            @SyncTableId,
+            mp.SourceColumn,
+            mp.TargetColumn,
+            mp.IsPrimaryKey,
+            CAST(1 AS BIT)
+        FROM MatchedPairs AS mp
+        WHERE mp.RnSrc = 1
+          AND mp.RnTgt = 1
+          AND NOT EXISTS (
+              SELECT 1
+              FROM dbo.Sync_FieldMapping AS fm
+              WHERE fm.SyncTableId = @SyncTableId
+                AND LOWER(fm.SourceColumn) = LOWER(mp.SourceColumn)
+                AND LOWER(fm.TargetColumn) = LOWER(mp.TargetColumn)
+          )
+        ORDER BY mp.column_id;';
+
+        EXEC sp_executesql
+            @Sql,
+            N'@SyncTableId INT, @SrcSchema NVARCHAR(128), @SrcName NVARCHAR(128), @TgtSchema NVARCHAR(128), @TgtName NVARCHAR(128)',
+            @SyncTableId = @SyncTableId,
+            @SrcSchema   = @SrcSchema,
+            @SrcName     = @SrcName,
+            @TgtSchema   = @TgtSchema,
+            @TgtName     = @TgtName;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+
+        THROW;
+    END CATCH
+END
+GO
+
+  
+</textarea>
+
+</body></html>
