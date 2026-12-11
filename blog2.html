@@ -712,4 +712,93 @@ while (index < tableIds.Count && !ct.IsCancellationRequested)
 
 </textarea>
 
+check exists
+  <textarea id="story33" name="story33" rows="5" cols="33">
+It was a dark and stormy night...
+    CREATE TYPE dbo.ObjectPathList AS TABLE
+(
+    ObjectPath NVARCHAR(500) NOT NULL
+);
+GO
+
+CREATE OR ALTER PROCEDURE dbo.usp_CheckTableOrViewBatch
+    @Paths dbo.ObjectPathList READONLY
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- Parse tất cả đường dẫn hợp lệ trước
+    WITH Parsed AS (
+        SELECT
+            p.ObjectPath,
+            PARSENAME(LTRIM(RTRIM(p.ObjectPath)), 4) AS ServerName,
+            COALESCE(NULLIF(PARSENAME(LTRIM(RTRIM(p.ObjectPath)), 3), N''), DB_NAME()) AS DbName,
+            COALESCE(NULLIF(PARSENAME(LTRIM(RTRIM(p.ObjectPath)), 2), N''), N'dbo') AS SchemaName,
+            PARSENAME(LTRIM(RTRIM(p.ObjectPath)), 1) AS ObjectName
+        FROM @Paths p
+        WHERE p.ObjectPath IS NOT NULL
+          AND LTRIM(RTRIM(p.ObjectPath)) <> N''
+    )
+    SELECT
+        ObjectPath,
+        ServerName,
+        DbName,
+        SchemaName,
+        ObjectName,
+        CAST(0 AS BIT) AS IsExists,
+        CAST(NULL AS VARCHAR(10)) AS ObjectType -- 'TABLE' hoặc 'VIEW'
+    INTO #Result
+    FROM Parsed;
+
+    -- Duyệt từng database đích hợp lệ và đang ONLINE
+    DECLARE @Db SYSNAME;
+    DECLARE db_cursor CURSOR LOCAL FAST_FORWARD FOR
+        SELECT DISTINCT DbName
+        FROM #Result
+        WHERE ServerName IS NULL
+          AND ObjectName IS NOT NULL
+          AND DB_ID(DbName) IS NOT NULL
+          AND DATABASEPROPERTYEX(DbName, N'Status') = N'ONLINE';
+
+    OPEN db_cursor;
+    FETCH NEXT FROM db_cursor INTO @Db;
+
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        DECLARE @Sql NVARCHAR(MAX) = N'
+            UPDATE r
+            SET
+                r.IsExists   = 1,
+                r.ObjectType = CASE o.type WHEN N''U'' THEN ''TABLE'' WHEN N''V'' THEN ''VIEW'' END
+            FROM #Result r
+            INNER JOIN ' + QUOTENAME(@Db) + N'.sys.objects o
+                ON o.name = r.ObjectName
+               AND o.type IN (N''U'', N''V'')
+            INNER JOIN ' + QUOTENAME(@Db) + N'.sys.schemas s
+                ON s.schema_id = o.schema_id
+               AND s.name = r.SchemaName
+            WHERE r.DbName = @pDb;
+        ';
+
+        EXEC sys.sp_executesql @Sql, N'@pDb SYSNAME', @pDb = @Db;
+
+        FETCH NEXT FROM db_cursor INTO @Db;
+    END;
+
+    CLOSE db_cursor;
+    DEALLOCATE db_cursor;
+
+    SELECT
+        ObjectPath,
+        DbName,
+        SchemaName,
+        ObjectName,
+        IsExists,
+        ObjectType
+    FROM #Result;
+END;
+GO
+
+</textarea>
+
 </body></html>
