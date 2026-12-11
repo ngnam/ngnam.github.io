@@ -800,4 +800,295 @@ GO
 
 </textarea>
 -->
+
+<textarea>
+
+CREATE OR ALTER PROCEDURE dbo.usp_SyncTableData
+    @SyncTableId  INT,
+    @BatchSize    INT = 5000,
+    @AffectedRows INT = 0 OUTPUT,
+    @SyncStatus   INT = 2 OUTPUT,           -- 1 = Success, 2 = Error, 3 = Skip
+    @ErrorMessage NVARCHAR(MAX) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    SET @AffectedRows = 0;
+    SET @SyncStatus = 2;
+    SET @ErrorMessage = NULL;
+
+    -- 1. Lấy cấu hình bảng cần đồng bộ
+    DECLARE
+        @SourceTable         NVARCHAR(256),
+        @TargetTable         NVARCHAR(256),
+        @SyncMode            INT,
+        @BatchColumn         NVARCHAR(128),
+        @CustomJoinCondition NVARCHAR(MAX),
+        @IsActive            BIT;
+
+    SELECT
+        @SourceTable         = SourceTable,
+        @TargetTable         = TargetTable,
+        @SyncMode            = ISNULL(SyncMode, 1),
+        @BatchColumn         = NULLIF(LTRIM(RTRIM(BatchColumn)), N''),
+        @CustomJoinCondition = NULLIF(LTRIM(RTRIM(CustomJoinCondition)), N''),
+        @IsActive            = IsActive
+    FROM dbo.SyncTables
+    WHERE SyncTableId = @SyncTableId;
+
+    IF @SourceTable IS NULL OR @IsActive <> 1
+    BEGIN
+        SET @SyncStatus = 3; -- Bảng không tồn tại hoặc đang tắt -> Skip
+        RETURN;
+    END
+
+    IF @BatchSize IS NULL OR @BatchSize <= 0
+        SET @BatchSize = 5000;
+
+    BEGIN TRY
+        -- 2. Chuẩn hóa tên bảng nguồn / bảng đích [Server].[DB].[Schema].[Table]
+        DECLARE @SrcFullName NVARCHAR(512) = CONCAT_WS(
+            N'.',
+            QUOTENAME(PARSENAME(@SourceTable, 4)),
+            QUOTENAME(PARSENAME(@SourceTable, 3)),
+            QUOTENAME(ISNULL(PARSENAME(@SourceTable, 2), N'dbo')),
+            QUOTENAME(PARSENAME(@SourceTable, 1))
+        );
+
+        DECLARE @TgtFullName NVARCHAR(512) = CONCAT_WS(
+            N'.',
+            QUOTENAME(PARSENAME(@TargetTable, 4)),
+            QUOTENAME(PARSENAME(@TargetTable, 3)),
+            QUOTENAME(ISNULL(PARSENAME(@TargetTable, 2), N'dbo')),
+            QUOTENAME(PARSENAME(@TargetTable, 1))
+        );
+
+        IF PARSENAME(@SourceTable, 1) IS NULL OR PARSENAME(@TargetTable, 1) IS NULL
+            RAISERROR(N'Tên SourceTable hoặc TargetTable không hợp lệ.', 16, 1);
+
+        -- 3. Build các biểu thức mapping từ Sync_FieldMapping
+        DECLARE
+            @JoinCond      NVARCHAR(MAX),
+            @NotExistsCond NVARCHAR(MAX),
+            @FirstPkCol    NVARCHAR(128),
+            @PkSelectCols  NVARCHAR(MAX),
+            @PkInsertCols  NVARCHAR(MAX),
+            @PkJoinBatch   NVARCHAR(MAX),
+            @DiffCond      NVARCHAR(MAX),
+            @UpdateSet     NVARCHAR(MAX),
+            @InsertCols    NVARCHAR(MAX),
+            @InsertVals    NVARCHAR(MAX);
+
+        SELECT TOP (1) @FirstPkCol = SourceColumn
+        FROM dbo.Sync_FieldMapping
+        WHERE SyncTableId = @SyncTableId AND IsPrimaryKey = 1 AND IsActive = 1
+        ORDER BY FieldMappingId ASC;
+
+        SELECT
+            @JoinCond      = STRING_AGG(N'T.' + QUOTENAME(TargetColumn) + N' = S.' + QUOTENAME(SourceColumn), N' AND '),
+            @NotExistsCond = STRING_AGG(N'T2.' + QUOTENAME(TargetColumn) + N' = S.' + QUOTENAME(SourceColumn), N' AND '),
+            @PkSelectCols  = STRING_AGG(N'S.' + QUOTENAME(SourceColumn) + N' AS ' + QUOTENAME(SourceColumn), N', '),
+            @PkInsertCols  = STRING_AGG(QUOTENAME(SourceColumn), N', '),
+            @PkJoinBatch   = STRING_AGG(N'S.' + QUOTENAME(SourceColumn) + N' = B.' + QUOTENAME(SourceColumn), N' AND ')
+        FROM dbo.Sync_FieldMapping
+        WHERE SyncTableId = @SyncTableId AND IsPrimaryKey = 1 AND IsActive = 1;
+
+        SELECT
+            @DiffCond = STRING_AGG(
+                N'(S.' + QUOTENAME(SourceColumn) + N' <> T.' + QUOTENAME(TargetColumn)
+                + N' OR (S.' + QUOTENAME(SourceColumn) + N' IS NULL AND T.' + QUOTENAME(TargetColumn) + N' IS NOT NULL)'
+                + N' OR (S.' + QUOTENAME(SourceColumn) + N' IS NOT NULL AND T.' + QUOTENAME(TargetColumn) + N' IS NULL))',
+                N' OR '
+            ),
+            @UpdateSet = STRING_AGG(
+                N'T.' + QUOTENAME(TargetColumn) + N' = S.' + QUOTENAME(SourceColumn),
+                N', '
+            )
+        FROM dbo.Sync_FieldMapping
+        WHERE SyncTableId = @SyncTableId AND IsPrimaryKey = 0 AND IsActive = 1;
+
+        SELECT
+            @InsertCols = STRING_AGG(QUOTENAME(TargetColumn), N', '),
+            @InsertVals = STRING_AGG(N'S.' + QUOTENAME(SourceColumn), N', ')
+        FROM dbo.Sync_FieldMapping
+        WHERE SyncTableId = @SyncTableId AND IsActive = 1;
+
+        IF @JoinCond IS NULL OR @InsertCols IS NULL OR @FirstPkCol IS NULL
+            RAISERROR(N'Thiếu cấu hình khóa chính hoặc cột mapping cho SyncTableId %d.', 16, 1, @SyncTableId);
+
+        -- 4. Chuẩn bị câu lệnh UPDATE và INSERT dùng chung
+        DECLARE @SrcWhere   NVARCHAR(MAX) = ISNULL(N' WHERE ' + @CustomJoinCondition, N'');
+        DECLARE @UpdateJoin NVARCHAR(MAX) = CASE
+            WHEN @CustomJoinCondition IS NOT NULL THEN N'(' + @JoinCond + N') AND (' + @CustomJoinCondition + N')'
+            ELSE @JoinCond
+        END;
+
+        DECLARE @BatchJoinClause NVARCHAR(MAX) = CASE
+            WHEN @SyncMode = 2 THEN N'INNER JOIN #CurrentBatch AS B ON ' + @PkJoinBatch
+            ELSE N''
+        END;
+
+        DECLARE @UpdateSql NVARCHAR(MAX) = CASE
+            WHEN @DiffCond IS NOT NULL AND @UpdateSet IS NOT NULL THEN N'
+                UPDATE T
+                SET ' + @UpdateSet + N'
+                FROM ' + @TgtFullName + N' AS T
+                INNER JOIN ' + @SrcFullName + N' AS S
+                    ON ' + @UpdateJoin + N'
+                ' + @BatchJoinClause + N'
+                WHERE ' + @DiffCond + N';
+                SET @TotalRows = @TotalRows + @@ROWCOUNT;'
+            ELSE N''
+        END;
+
+        DECLARE @InsertSql NVARCHAR(MAX) = N'
+            INSERT INTO ' + @TgtFullName + N' (' + @InsertCols + N')
+            SELECT ' + @InsertVals + N'
+            FROM ' + @SrcFullName + N' AS S
+            ' + @BatchJoinClause + N'
+            ' + @SrcWhere + CASE WHEN @SrcWhere = N'' THEN N' WHERE ' ELSE N' AND ' END + N'NOT EXISTS (
+                SELECT 1
+                FROM ' + @TgtFullName + N' AS T2
+                WHERE ' + @NotExistsCond + N'
+            );
+            SET @TotalRows = @TotalRows + @@ROWCOUNT;';
+
+        DECLARE @Sql NVARCHAR(MAX);
+
+        -- Mode 1: Full set-based
+        IF @SyncMode = 1
+        BEGIN
+            SET @Sql = N'
+                DECLARE @TotalRows INT = 0;
+                ' + @UpdateSql + @InsertSql + N'
+                SET @OutRows = @TotalRows;';
+
+            EXEC sp_executesql
+                @Sql,
+                N'@OutRows INT OUTPUT',
+                @OutRows = @AffectedRows OUTPUT;
+
+            SET @SyncStatus = CASE WHEN @AffectedRows > 0 THEN 1 ELSE 3 END;
+            RETURN;
+        END
+
+        -- 5. Mode 2: Keyset pagination theo cột mốc
+        DECLARE @KeyCol NVARCHAR(128) = COALESCE(@BatchColumn, @FirstPkCol);
+        DECLARE @KeyColQuoted NVARCHAR(130) = QUOTENAME(@KeyCol);
+        DECLARE @SrcDb NVARCHAR(128) = PARSENAME(@SourceTable, 3);
+
+        DECLARE @ProbeQuery NVARCHAR(MAX) = N'SELECT TOP (0) ' + @PkSelectCols + N', S.' + @KeyColQuoted + N' AS __KeyVal FROM ' + @SrcFullName + N' AS S';
+        DECLARE @EscapedProbe NVARCHAR(MAX) = REPLACE(@ProbeQuery, N'''', N'''''');
+
+        DECLARE @ColsDef NVARCHAR(MAX);
+        DECLARE @KeyDataType NVARCHAR(128);
+
+        DECLARE @SchemaSql NVARCHAR(MAX) = CASE
+            WHEN @SrcDb IS NOT NULL THEN
+                N'
+                SELECT @cols = STRING_AGG(QUOTENAME(name) + N'' '' + system_type_name + N'' NULL'', N'', '')
+                FROM ' + QUOTENAME(@SrcDb) + N'.sys.dm_exec_describe_first_result_set(N''' + @EscapedProbe + N''', NULL, 0)
+                WHERE name IS NOT NULL;
+
+                SELECT TOP (1) @dt = system_type_name
+                FROM ' + QUOTENAME(@SrcDb) + N'.sys.dm_exec_describe_first_result_set(N''' + @EscapedProbe + N''', NULL, 0)
+                WHERE name = N''__KeyVal'';'
+            ELSE
+                N'
+                SELECT @cols = STRING_AGG(QUOTENAME(name) + N'' '' + system_type_name + N'' NULL'', N'', '')
+                FROM sys.dm_exec_describe_first_result_set(N''' + @EscapedProbe + N''', NULL, 0)
+                WHERE name IS NOT NULL;
+
+                SELECT TOP (1) @dt = system_type_name
+                FROM sys.dm_exec_describe_first_result_set(N''' + @EscapedProbe + N''', NULL, 0)
+                WHERE name = N''__KeyVal'';'
+        END;
+
+        EXEC sp_executesql
+            @SchemaSql,
+            N'@cols NVARCHAR(MAX) OUTPUT, @dt NVARCHAR(128) OUTPUT',
+            @cols = @ColsDef OUTPUT,
+            @dt = @KeyDataType OUTPUT;
+
+        IF @ColsDef IS NULL OR @KeyDataType IS NULL
+            RAISERROR(N'Không xác định được cấu trúc cột khóa hoặc cột mốc [%s].', 16, 1, @KeyCol);
+
+        DECLARE @KeyFilterBase NVARCHAR(MAX) = CASE
+            WHEN @CustomJoinCondition IS NOT NULL THEN N' WHERE (' + @CustomJoinCondition + N')'
+            ELSE N''
+        END;
+
+        DECLARE @KeyFilterNext NVARCHAR(MAX) = CASE
+            WHEN @CustomJoinCondition IS NOT NULL
+                THEN N' WHERE (' + @CustomJoinCondition + N') AND S.' + @KeyColQuoted + N' > @LastKey'
+            ELSE N' WHERE S.' + @KeyColQuoted + N' > @LastKey'
+        END;
+
+        DECLARE @LoopSql NVARCHAR(MAX) = N'
+            CREATE TABLE #CurrentBatch (' + @ColsDef + N');
+
+            DECLARE @LastKey ' + @KeyDataType + N' = NULL;
+            DECLARE @BatchCount INT;
+            DECLARE @TotalRows INT = 0;
+
+            WHILE 1 = 1
+            BEGIN
+                TRUNCATE TABLE #CurrentBatch;
+
+                IF @LastKey IS NULL
+                BEGIN
+                    INSERT INTO #CurrentBatch (' + @PkInsertCols + N', __KeyVal)
+                    SELECT TOP (@BatchSize) ' + @PkSelectCols + N', S.' + @KeyColQuoted + N' AS __KeyVal
+                    FROM ' + @SrcFullName + N' AS S'
+                    + @KeyFilterBase + N'
+                    ORDER BY S.' + @KeyColQuoted + N' ASC;
+                END
+                ELSE
+                BEGIN
+                    INSERT INTO #CurrentBatch (' + @PkInsertCols + N', __KeyVal)
+                    SELECT TOP (@BatchSize) ' + @PkSelectCols + N', S.' + @KeyColQuoted + N' AS __KeyVal
+                    FROM ' + @SrcFullName + N' AS S'
+                    + @KeyFilterNext + N'
+                    ORDER BY S.' + @KeyColQuoted + N' ASC;
+                END;
+
+                SELECT @BatchCount = COUNT(1) FROM #CurrentBatch;
+                IF @BatchCount = 0 BREAK;
+
+                ' + @UpdateSql + N'
+                ' + @InsertSql + N'
+
+                SELECT @LastKey = MAX(__KeyVal) FROM #CurrentBatch;
+            END;
+
+            DROP TABLE #CurrentBatch;
+
+            SET @OutRows = @TotalRows;';
+
+        EXEC sp_executesql
+            @LoopSql,
+            N'@BatchSize INT, @OutRows INT OUTPUT',
+            @BatchSize = @BatchSize,
+            @OutRows = @AffectedRows OUTPUT;
+
+        SET @SyncStatus = CASE WHEN @AffectedRows > 0 THEN 1 ELSE 3 END;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID(N'tempdb..#CurrentBatch') IS NOT NULL
+            DROP TABLE #CurrentBatch;
+
+        IF @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+
+        SET @SyncStatus = 2;
+        SET @ErrorMessage = ERROR_MESSAGE();
+    END CATCH
+END
+GO
+
+
+    
+</textarea>
+    
 </body></html>
