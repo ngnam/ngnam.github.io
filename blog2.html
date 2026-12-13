@@ -800,7 +800,7 @@ GO
 
 </textarea>
 -->
-
+<!--
 <textarea>
 
 CREATE OR ALTER PROCEDURE dbo.usp_SyncTableData
@@ -1088,7 +1088,49 @@ END
 GO
 
 
+
+    22222222323233
+
+
+    
+
     
 </textarea>
-    
+    -->
+
+    -- Bỏ qua cột IDENTITY ở đích và biểu thức sinh GUID khi so diff / update
+SELECT
+    @DiffCond = STRING_AGG(
+        N'(S.' + QUOTENAME(SourceColumn) + N' <> T.' + QUOTENAME(TargetColumn)
+        + N' OR (S.' + QUOTENAME(SourceColumn) + N' IS NULL AND T.' + QUOTENAME(TargetColumn) + N' IS NOT NULL)'
+        + N' OR (S.' + QUOTENAME(SourceColumn) + N' IS NOT NULL AND T.' + QUOTENAME(TargetColumn) + N' IS NULL))',
+        N' OR '
+    ),
+    @UpdateSet = STRING_AGG(
+        N'T.' + QUOTENAME(TargetColumn) + N' = S.' + QUOTENAME(SourceColumn),
+        N', '
+    )
+FROM dbo.Sync_FieldMapping
+WHERE SyncTableId = @SyncTableId
+  AND IsPrimaryKey = 0
+  AND IsActive = 1
+  AND UPPER(LTRIM(RTRIM(SourceColumn))) NOT IN (N'NEWID()', N'NEWSEQUENTIALID()')
+  AND (@TgtObjId IS NULL OR ISNULL(COLUMNPROPERTY(@TgtObjId, TargetColumn, N'IsIdentity'), 0) = 0);
+
+-- Khi INSERT: loại cột IDENTITY ở đích; nếu SourceColumn là NEWID()/NEWSEQUENTIALID() thì gọi hàm trực tiếp
+SELECT
+    @InsertCols = STRING_AGG(QUOTENAME(TargetColumn), N', '),
+    @InsertVals = STRING_AGG(
+        CASE
+            WHEN UPPER(LTRIM(RTRIM(SourceColumn))) IN (N'NEWID()', N'NEWSEQUENTIALID()')
+                THEN UPPER(LTRIM(RTRIM(SourceColumn)))
+            ELSE N'S.' + QUOTENAME(SourceColumn)
+        END,
+        N', '
+    )
+FROM dbo.Sync_FieldMapping
+WHERE SyncTableId = @SyncTableId
+  AND IsActive = 1
+  AND (@TgtObjId IS NULL OR ISNULL(COLUMNPROPERTY(@TgtObjId, TargetColumn, N'IsIdentity'), 0) = 0);
+
 </body></html>
