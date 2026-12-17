@@ -1096,7 +1096,7 @@ GO
 
     
 </textarea>
-    -->
+    
 
     -- Bỏ qua cột IDENTITY ở đích và biểu thức sinh GUID khi so diff / update
 SELECT
@@ -1132,5 +1132,314 @@ FROM dbo.Sync_FieldMapping
 WHERE SyncTableId = @SyncTableId
   AND IsActive = 1
   AND (@TgtObjId IS NULL OR ISNULL(COLUMNPROPERTY(@TgtObjId, TargetColumn, N'IsIdentity'), 0) = 0);
+-->
+<textarea>
 
+    Chơi luôn! Dùng DevExtreme ASP.NET Core MVC Tag Helpers / HTML Helpers (Html.DevExtreme().DataGrid()) thì code Razor nhìn sạch sẽ, strongly-typed với C# Model luôn, không phải ngồi gõ tay chuỗi JSON config.
+Dưới đây là toàn bộ phần Razor View (.cshtml) kết hợp với JS xử lý State & Save viết chuẩn theo style DevExtreme ASP.NET Core Helper:
+1. Phần Razor View (Index.cshtml)
+Điểm ăn tiền của ASP.NET Helper ở đây là NamedTemplate cho phần MasterDetail. Trong đó bạn dùng new JS("data.id") để truyền động masterId từ dòng Master sang LoadParams của lưới Detail.
+@using YourNamespace.DTOs
+
+<!-- Lưới Master -->
+@(Html.DevExtreme().DataGrid<MasterItemDto>()
+    .ID("masterGrid")
+    .DataSource(ds => ds.Mvc()
+        .Controller("Orders")
+        .LoadAction("GetMasters")
+        .Key("Id")
+    )
+    .RemoteOperations(true)
+    .KeyExpr("Id")
+    .ShowBorders(true)
+    // Cột Checkbox ở đầu (Trường hợp B)
+    .Selection(s => s
+        .Mode(SelectionMode.Multiple)
+        .ShowCheckBoxesMode(GridSelectionShowCheckBoxesMode.Always)
+    )
+    // Chế độ Batch Edit trên client
+    .Editing(e => e
+        .Mode(GridEditMode.Batch)
+        .AllowUpdating(true)
+        .AllowAdding(true)
+        .AllowDeleting(false) // Tắt xóa lẻ từng dòng để dùng nút Xóa theo Checkbox
+    )
+    // Ẩn nút Save/Revert mặc định của Grid để dùng nút Save tổng tự custom
+    .OnToolbarPreparing("onMasterToolbarPreparing")
+    .OnRowCollapsing("onMasterRowCollapsing")
+    .Columns(columns =>
+    {
+        columns.AddFor(m => m.Id).Visible(false);
+        
+        columns.AddFor(m => m.OrderCode)
+            .Caption("Mã đơn hàng")
+            .ValidationRules(r => r.AddRequired().Message("Vui lòng nhập mã đơn"));
+
+        columns.AddFor(m => m.CustomerName)
+            .Caption("Khách hàng")
+            .ValidationRules(r => r.AddRequired().Message("Vui lòng nhập tên khách hàng"));
+    })
+    // Cấu hình Master - Detail
+    .MasterDetail(md => md
+        .Enabled(true)
+        .Template(new TemplateName("detailGridTemplate"))
+    )
+)
+
+<!-- Template cho lưới Detail -->
+@using (Html.DevExtreme().NamedTemplate("detailGridTemplate"))
+{
+    @(Html.DevExtreme().DataGrid<DetailItemDto>()
+        // Đặt ID động theo Id của Master để dễ quản lý instance
+        .ID(new JS("'detailGrid_' + data.Id"))
+        .DataSource(ds => ds.Mvc()
+            .Controller("Orders")
+            .LoadAction("GetDetails")
+            .Key("Id")
+            // DevExtreme tự đẩy cái này thành filter ["MasterId", "=", data.Id] trong loadOptions!
+            .LoadParams(new { MasterId = new JS("data.Id") }) 
+        )
+        .RemoteOperations(true)
+        .ShowBorders(true)
+        .Editing(e => e
+            .Mode(GridEditMode.Batch)
+            .AllowUpdating(true)
+            .AllowAdding(true)
+            .AllowDeleting(true)
+        )
+        .OnInitialized("function(e) { onDetailInitialized(e, data.Id); }")
+        .OnToolbarPreparing("onDetailToolbarPreparing")
+        .Columns(columns =>
+        {
+            columns.AddFor(m => m.Id).Visible(false);
+
+            columns.AddFor(m => m.ProductCode)
+                .Caption("Mã sản phẩm")
+                .ValidationRules(r => r.AddRequired().Message("Không được để trống mã SP"));
+
+            columns.AddFor(m => m.Quantity)
+                .Caption("Số lượng")
+                .DataType(GridColumnDataType.Number)
+                .ValidationRules(r => r.AddRange().Min(1).Message("Số lượng phải >= 1"));
+
+            columns.AddFor(m => m.Price)
+                .Caption("Đơn giá")
+                .Format("#,##0");
+        })
+    )
+}
+
+(Lưu ý nhỏ ở .LoadParams(new { MasterId = new JS("data.Id") }): Khi dùng ds.Mvc(), DevExtreme sẽ gửi kèm param MasterId trên query string cùng với loadOptions. Nếu bạn muốn nó nằm gọn trong loadOptions.Filter như bạn nói thì ở Controller chỉ cần check if (masterId.HasValue) query = query.Where(x => x.MasterId == masterId); hoặc dùng JS CustomStore bọc AspNet.createStore cũng được).
+2. Phần JavaScript xử lý Toolbar, Cache State khi Collapse & Gom JSON Save
+Bạn nhúng đoạn script này ngay dưới View (hoặc tách ra file .js riêng):
+// Kho lưu trữ state của các lưới Detail (tránh mất dữ liệu khi user collapse/expand dòng Master)
+const detailStateMap = new Map(); 
+// Key: masterId | Value: { instance: dxDataGrid, savedChanges: Array }
+
+const deletedMasterIds = new Set();
+
+// 1. Custom Toolbar cho Master Grid (Thay nút Save mặc định bằng nút Save tổng & nút Xóa hàng loạt)
+function onMasterToolbarPreparing(e) {
+    const items = e.toolbarOptions.items;
+
+    // Ẩn nút Save và Revert mặc định của DevExtreme
+    e.toolbarOptions.items = items.filter(i => i.name !== "saveButton" && i.name !== "revertButton");
+
+    // Thêm nút Xóa dòng đã chọn (Checkbox)
+    e.toolbarOptions.items.unshift({
+        location: "after",
+        widget: "dxButton",
+        options: {
+            text: "Xóa dòng chọn",
+            icon: "trash",
+            type: "danger",
+            onClick: handleBulkDeleteMaster
+        }
+    });
+
+    // Thêm nút Save tổng (Lưu cả Master + Details)
+    e.toolbarOptions.items.push({
+        location: "after",
+        widget: "dxButton",
+        options: {
+            text: "Lưu dữ liệu",
+            icon: "save",
+            type: "default",
+            onClick: handleSaveAll
+        }
+    });
+}
+
+// 2. Ẩn nút Save/Revert của lưới Detail (vì dùng chung nút Save tổng ở trên)
+function onDetailToolbarPreparing(e) {
+    e.toolbarOptions.items = e.toolbarOptions.items.filter(
+        i => i.name !== "saveButton" && i.name !== "revertButton"
+    );
+}
+
+// 3. Khi lưới Detail khởi tạo -> Khôi phục lại dữ liệu đang sửa dở (nếu trước đó user đã mở rồi đóng lại)
+function onDetailInitialized(e, masterId) {
+    const gridInstance = e.component;
+    const state = detailStateMap.get(masterId);
+
+    if (state && state.savedChanges && state.savedChanges.length > 0) {
+        // Nạp lại các thay đổi pending vào lưới Detail
+        gridInstance.option("editing.changes", state.savedChanges);
+    }
+
+    detailStateMap.set(masterId, {
+        instance: gridInstance,
+        savedChanges: state ? state.savedChanges : []
+    });
+}
+
+// 4. Trước khi dòng Master bị thu gọn (Collapse) -> Backup ngay các thay đổi của Detail vào Map
+function onMasterRowCollapsing(e) {
+    const masterId = e.key;
+    const state = detailStateMap.get(masterId);
+    if (state && state.instance) {
+        state.savedChanges = state.instance.option("editing.changes");
+        state.instance = null; // DOM sắp bị hủy
+    }
+}
+
+// 5. Xử lý nút Checkbox Xóa hàng loạt trên Client-side
+function handleBulkDeleteMaster() {
+    const masterGrid = $("#masterGrid").dxDataGrid("instance");
+    const selectedKeys = masterGrid.getSelectedRowKeys();
+    
+    if (!selectedKeys.length) {
+        DevExpress.ui.notify("Vui lòng chọn ít nhất 1 dòng để xóa!", "warning", 2000);
+        return;
+    }
+
+    selectedKeys.forEach(key => {
+        if (key > 0) deletedMasterIds.add(key);
+        detailStateMap.delete(key);
+        
+        // Xóa dòng khỏi giao diện hiện tại (không gọi API)
+        const rowIndex = masterGrid.getRowIndexByKey(key);
+        if (rowIndex >= 0) {
+            masterGrid.deleteRow(rowIndex);
+        }
+    });
+    masterGrid.clearSelection();
+}
+
+// 6. Nút Save tổng: Validate hết -> Gom JSON -> POST lên API
+async function handleSaveAll() {
+    const masterGrid = $("#masterGrid").dxDataGrid("instance");
+
+    // Bước A: Validate Master Grid
+    const isMasterValid = await masterGrid.getController("validating").validate(true);
+    if (!isMasterValid) {
+        DevExpress.ui.notify("Dữ liệu bảng Master chưa hợp lệ!", "error", 3000);
+        return;
+    }
+
+    // Bước B: Validate tất cả các Detail Grid (kể cả dòng đang đóng)
+    for (const [masterId, state] of detailStateMap.entries()) {
+        if (deletedMasterIds.has(masterId)) continue;
+
+        if (state.instance) {
+            // Nếu Detail đang mở trên màn hình -> Gọi validator chuẩn của DevExtreme
+            const isDetailValid = await state.instance.getController("validating").validate(true);
+            if (!isDetailValid) {
+                DevExpress.ui.notify("Có dữ liệu lỗi ở bảng Detail!", "error", 3000);
+                return;
+            }
+        } else if (state.savedChanges && state.savedChanges.length > 0) {
+            // Nếu Detail đang bị collapse -> Check tay dữ liệu pending, nếu lỗi thì bung dòng Master ra!
+            const hasError = state.savedChanges.some(c => 
+                c.type !== "remove" && (!c.data.ProductCode || (c.data.Quantity !== undefined && c.data.Quantity < 1))
+            );
+            if (hasError) {
+                masterGrid.expandRow(masterId);
+                DevExpress.ui.notify("Dữ liệu Detail chưa hợp lệ, vui lòng kiểm tra lại!", "error", 3000);
+                return;
+            }
+        }
+    }
+
+    // Bước C: Gom JSON (Chỉ lấy những dòng có thay đổi)
+    const masterChanges = masterGrid.option("editing.changes");
+    const payload = {
+        deletedMasterIds: Array.from(deletedMasterIds),
+        upsertMasters: []
+    };
+
+    const allTouchedMasterIds = new Set([
+        ...masterChanges.filter(c => c.type !== "remove").map(c => c.key),
+        ...detailStateMap.keys()
+    ]);
+
+    allTouchedMasterIds.forEach(masterId => {
+        if (deletedMasterIds.has(masterId)) return;
+
+        const mChange = masterChanges.find(c => c.key === masterId);
+        const dState = detailStateMap.get(masterId);
+        
+        // Lấy changes mới nhất từ instance (nếu đang mở) hoặc từ savedChanges (nếu đang đóng)
+        const dChanges = dState?.instance 
+            ? dState.instance.option("editing.changes") 
+            : (dState?.savedChanges || []);
+
+        // Bỏ qua nếu cả Master và Detail của dòng này đều không có gì thay đổi
+        if (!mChange && dChanges.length === 0) return;
+
+        // Ghép data gốc trên lưới với phần vừa sửa
+        const rowIndex = masterGrid.getRowIndexByKey(masterId);
+        const rawData = rowIndex >= 0 ? masterGrid.getVisibleRows()[rowIndex].data : {};
+        const mergedMaster = { ...rawData, ...(mChange?.data || {}) };
+
+        payload.upsertMasters.push({
+            id: typeof masterId === "number" && masterId > 0 ? masterId : 0,
+            isNew: mChange?.type === "insert",
+            orderCode: mergedMaster.OrderCode,
+            customerName: mergedMaster.CustomerName,
+            deletedDetailIds: dChanges.filter(dc => dc.type === "remove" && dc.key > 0).map(dc => dc.key),
+            upsertDetails: dChanges
+                .filter(dc => dc.type === "insert" || dc.type === "update")
+                .map(dc => ({
+                    id: dc.type === "update" ? dc.key : 0,
+                    isNew: dc.type === "insert",
+                    productCode: dc.data.ProductCode,
+                    quantity: dc.data.Quantity,
+                    price: dc.data.Price
+                }))
+        });
+    });
+
+    if (payload.deletedMasterIds.length === 0 && payload.upsertMasters.length === 0) {
+        DevExpress.ui.notify("Không có thay đổi nào để lưu!", "info", 2000);
+        return;
+    }
+
+    // Bước D: Gửi cục JSON lên Backend
+    try {
+        await $.ajax({
+            url: "/api/orders/batch-save",
+            method: "POST",
+            contentType: "application/json",
+            data: JSON.stringify(payload)
+        });
+
+        DevExpress.ui.notify("Lưu dữ liệu thành công!", "success", 2000);
+        
+        // Reset state & reload lại lưới
+        deletedMasterIds.clear();
+        detailStateMap.clear();
+        masterGrid.cancelEditData();
+        masterGrid.refresh();
+    } catch (err) {
+        DevExpress.ui.notify("Lỗi khi lưu dữ liệu: " + (err.responseText || "Server Error"), "error", 4000);
+    }
+}
+
+Một lưu ý nhỏ về Serialization (PascalCase vs camelCase) trong ASP.NET Core 10:
+Mặc định Html.DevExtreme().DataGrid<T>() sẽ serialize tên cột theo PascalCase (OrderCode, ProductCode...) trừ khi bạn cấu hình PropertyNamingPolicy = null trong Program.cs.
+ * Nếu bạn giữ mặc định của .NET (JSON trả về là camelCase orderCode, productCode), thì ở chỗ JS gom mergedMaster.OrderCode bạn nhớ đổi thành mergedMaster.orderCode cho khớp casing nhé, hoặc cấu hình đồng bộ 1 kiểu casing giữa Backend và Frontend là mượt ngay!
+
+</textarea>
+    
 </body></html>
