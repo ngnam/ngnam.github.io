@@ -1,5 +1,226 @@
 <!DOCTYPE html><html lang="en"><head><meta charSet="utf-8"/><link rel="apple-touch-icon" sizes="512x512" href="/android-chrome-512x512.png"/><link rel="apple-touch-icon" sizes="192x192" href="/android-chrome-192x192.png"/><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"/><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"/><link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png"/><link rel="manifest" href="/site.webmanifest"/><meta name="viewport" content="width=device-width, initial-scale"/><meta property="og:image" content="/images/girl-g06b208c73_1920.jpg"/><meta name="og:title" content="Web Development Tips"/><meta name="twitter:card" content="summary_large_image"/><title>Blog - Web Development Tips</title><meta name="description" content="Blog - Web Development Tips"/></head><body>
-<!--
+<textarea>
+    À, hiểu ý bro luôn! Bro dùng chính cái format changes nguyên bản của DevExtreme ({ key, type, data }) để đỡ phải transform qua lại trên JS, rồi lên Server dùng JsonConvert.PopulateObject để đè thẳng những field bị thay đổi vào Entity (Partial Update chuẩn bài luôn, không sợ bị ghi đè null vào các cột không sửa!).
+Nếu giữ nguyên cấu trúc DXBatchUpdate cho cả Master và Detail, thì bài toán của bro chỉ cần mở rộng thêm 1 property DetailChanges lồng bên trong DXBatchUpdate của Master là xong!
+Dưới đây là thiết kế đồng bộ từ Backend (.NET 10 + Newtonsoft.Json) xuống JS Client theo đúng chuẩn DXBatchUpdate của bro:
+1. Model DTO & Xử lý Backend (ASP.NET Core 10)
+Bro định nghĩa class DXBatchUpdate hỗ trợ đệ quy/lồng DetailChanges như sau:
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+public class DXBatchUpdate
+{
+    public object? Key { get; set; }
+    
+    // "insert" | "update" | "remove" | "unchanged" (unchanged dùng khi Master không đổi nhưng Detail bên trong có đổi)
+    public string Type { get; set; } = string.Empty; 
+    
+    // Dùng JObject hoặc object để JsonConvert.PopulateObject đọc được
+    public JObject? Data { get; set; } 
+
+    // Danh sách changes của bảng Detail thuộc dòng Master này
+    public List<DXBatchUpdate>? DetailChanges { get; set; }
+}
+
+public class BatchSaveRequest
+{
+    public List<DXBatchUpdate> Changes { get; set; } = [];
+}
+
+Cách xử lý ở Service với JsonConvert.PopulateObject:
+(Lưu ý nhỏ: Vì dùng JObject và JsonConvert.PopulateObject, bro nhớ cài Microsoft.AspNetCore.Mvc.NewtonsoftJson và gọi .AddNewtonsoftJson() trong Program.cs để ASP.NET Core 10 bind thẳng JSON vào JObject mượt mà nhé).
+public async Task SaveBatchAsync(List<DXBatchUpdate> changes)
+{
+    using var transaction = await _db.Database.BeginTransactionAsync();
+
+    foreach (var mChange in changes)
+    {
+        OrderMaster? masterEntity = null;
+
+        if (mChange.Type == "remove")
+        {
+            var id = Convert.ToInt64(mChange.Key);
+            masterEntity = await _db.OrderMasters.FindAsync(id);
+            if (masterEntity != null)
+            {
+                _db.OrderMasters.Remove(masterEntity);
+            }
+            continue; // Xóa Master rồi thì khỏi xử lý Detail nữa (EF Cascade tự xóa)
+        }
+        else if (mChange.Type == "insert")
+        {
+            masterEntity = new OrderMaster();
+            if (mChange.Data != null)
+            {
+                JsonConvert.PopulateObject(mChange.Data.ToString(), masterEntity);
+            }
+            _db.OrderMasters.Add(masterEntity);
+        }
+        else if (mChange.Type == "update" || mChange.Type == "unchanged")
+        {
+            var id = Convert.ToInt64(mChange.Key);
+            masterEntity = await _db.OrderMasters.FindAsync(id) 
+                ?? throw new Exception($"Không tìm thấy Master ID: {id}");
+
+            if (mChange.Type == "update" && mChange.Data != null)
+            {
+                // Chỉ đè đúng các field user đã sửa trên UI!
+                JsonConvert.PopulateObject(mChange.Data.ToString(), masterEntity);
+            }
+        }
+
+        // Xử lý tiếp DetailChanges lồng bên trong dòng Master này
+        if (masterEntity != null && mChange.DetailChanges is { Count: > 0 })
+        {
+            foreach (var dChange in mChange.DetailChanges)
+            {
+                if (dChange.Type == "remove")
+                {
+                    var detailId = Convert.ToInt64(dChange.Key);
+                    var detailEntity = await _db.OrderDetails.FindAsync(detailId);
+                    if (detailEntity != null) _db.OrderDetails.Remove(detailEntity);
+                }
+                else if (dChange.Type == "insert")
+                {
+                    var detailEntity = new OrderDetail();
+                    if (dChange.Data != null)
+                    {
+                        JsonConvert.PopulateObject(dChange.Data.ToString(), detailEntity);
+                    }
+                    // Gán navigation property để EF tự map MasterId kể cả khi Master vừa insert mới!
+                    detailEntity.OrderMaster = masterEntity; 
+                    _db.OrderDetails.Add(detailEntity);
+                }
+                else if (dChange.Type == "update")
+                {
+                    var detailId = Convert.ToInt64(dChange.Key);
+                    var detailEntity = await _db.OrderDetails.FindAsync(detailId);
+                    if (detailEntity != null && dChange.Data != null)
+                    {
+                        JsonConvert.PopulateObject(dChange.Data.ToString(), detailEntity);
+                    }
+                }
+            }
+        }
+    }
+
+    await _db.SaveChangesAsync();
+    await transaction.CommitAsync();
+}
+
+(Điểm cực hay của đoạn code trên: Nhờ detailEntity.OrderMaster = masterEntity, nếu user vừa tạo mới 1 dòng Master trên client, xong mở ngay dòng Detail của nó để thêm mới vài dòng con, rồi bấm Save 1 phát -> EF Core tự động insert Master lấy ID thật rồi gán khóa ngoại cho Detail luôn!)
+2. Sửa lại hàm handleSaveAll() ở Frontend JS cho khớp 100%
+Vì DevExtreme grid.option("editing.changes") bản chất đã trả về đúng mảng { key, type, data }, nên ở JS bro không cần map lại từng field nữa mà bốc nguyên cái object change của DevExtreme nhét vào payload luôn!
+async function handleSaveAll() {
+    const masterGrid = $("#masterGrid").dxDataGrid("instance");
+
+    // 1. Validate Master
+    const isMasterValid = await masterGrid.getController("validating").validate(true);
+    if (!isMasterValid) {
+        DevExpress.ui.notify("Dữ liệu bảng Master chưa hợp lệ!", "error", 3000);
+        return;
+    }
+
+    // 2. Validate toàn bộ Detail (kể cả dòng đang collapse)
+    for (const [masterId, state] of detailStateMap.entries()) {
+        if (deletedMasterIds.has(masterId)) continue;
+
+        if (state.instance) {
+            const isDetailValid = await state.instance.getController("validating").validate(true);
+            if (!isDetailValid) {
+                DevExpress.ui.notify("Có dữ liệu lỗi ở bảng Detail!", "error", 3000);
+                return;
+            }
+        } else if (state.savedChanges && state.savedChanges.length > 0) {
+            const hasError = state.savedChanges.some(c =>
+                c.type !== "remove" && (!c.data.ProductCode || (c.data.Quantity !== undefined && c.data.Quantity < 1))
+            );
+            if (hasError) {
+                masterGrid.expandRow(masterId);
+                DevExpress.ui.notify("Dữ liệu Detail chưa hợp lệ, vui lòng kiểm tra lại!", "error", 3000);
+                return;
+            }
+        }
+    }
+
+    // 3. Gom đúng chuẩn List<DXBatchUpdate>
+    // masterChanges của DevExtreme đã có sẵn cấu trúc: [{ key, type, data }, ...]
+    const masterChanges = masterGrid.option("editing.changes") || [];
+    const finalChanges = [];
+
+    // Tập hợp tất cả các MasterKey có thay đổi (từ Master grid, từ nút Xóa Checkbox, hoặc từ Detail bên trong)
+    const allTouchedKeys = new Set([
+        ...masterChanges.map(c => c.key),
+        ...deletedMasterIds,
+        ...detailStateMap.keys()
+    ]);
+
+    allTouchedKeys.forEach(masterKey => {
+        // Trường hợp 1: Dòng bị xóa (qua Checkbox hoặc nút xóa)
+        if (deletedMasterIds.has(masterKey)) {
+            if (typeof masterKey === "number" && masterKey > 0) {
+                finalChanges.push({
+                    key: masterKey,
+                    type: "remove",
+                    data: null,
+                    detailChanges: null
+                });
+            }
+            return;
+        }
+
+        const mChange = masterChanges.find(c => c.key === masterKey);
+        const dState = detailStateMap.get(masterKey);
+        const dChanges = dState?.instance
+            ? dState.instance.option("editing.changes")
+            : (dState?.savedChanges || []);
+
+        // Nếu cả Master lẫn Detail đều không có gì thay đổi -> Bỏ qua
+        if (!mChange && dChanges.length === 0) return;
+
+        finalChanges.push({
+            key: masterKey,
+            // Nếu Master không sửa gì nhưng Detail bên trong có sửa -> đánh dấu "unchanged" để Backend biết đường tìm MasterEntity mà lưu Detail
+            type: mChange ? mChange.type : "unchanged",
+            data: mChange ? mChange.data : null,
+            detailChanges: dChanges.map(dc => ({
+                key: dc.key,
+                type: dc.type,
+                data: dc.data
+            }))
+        });
+    });
+
+    if (finalChanges.length === 0) {
+        DevExpress.ui.notify("Không có thay đổi nào để lưu!", "info", 2000);
+        return;
+    }
+
+    // 4. Gửi lên API
+    try {
+        await $.ajax({
+            url: "/api/orders/batch-save",
+            method: "POST",
+            contentType: "application/json",
+            data: JSON.stringify({ changes: finalChanges })
+        });
+
+        DevExpress.ui.notify("Lưu dữ liệu thành công!", "success", 2000);
+        deletedMasterIds.clear();
+        detailStateMap.clear();
+        masterGrid.cancelEditData();
+        masterGrid.refresh();
+    } catch (err) {
+        DevExpress.ui.notify("Lỗi khi lưu: " + (err.responseText || "Server Error"), "error", 4000);
+    }
+}
+
+Lưu ý cực quan trọng khi dùng JsonConvert.PopulateObject với DXBatchUpdate.Data:
+ * Khi user sửa 1 dòng trên DevExtreme, mChange.data chỉ chứa đúng những cột bị thay đổi (ví dụ user chỉ sửa CustomerName thì data chỉ là {"CustomerName": "Tên mới"}). JsonConvert.PopulateObject sẽ chỉ ghi đè mỗi CustomerName, giữ nguyên toàn bộ các cột khác trong Entity đang track bởi EF Core.
+ * Khi user insert dòng mới trên DevExtreme, mChange.key mặc định của DevExtreme là một chuỗi GUID ngẫu nhiên (ví dụ "_dx_12345..."). Code trên đã handle sẵn: typeof masterKey === "number" && masterKey > 0 để tránh gửi nhầm lệnh remove lên server nếu user lỡ thêm dòng mới ở client rồi lại tick checkbox xóa ngay trước khi bấm Save!
+
+</textarea>
+    <!--
 <textarea id="story1" name="story1" rows="5" cols="33">
 [DisallowConcurrentExecution]
 public sealed class DataSyncJob : IJob
