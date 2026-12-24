@@ -1,4 +1,565 @@
 <!DOCTYPE html><html lang="en"><head><meta charSet="utf-8"/><link rel="apple-touch-icon" sizes="512x512" href="/android-chrome-512x512.png"/><link rel="apple-touch-icon" sizes="192x192" href="/android-chrome-192x192.png"/><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"/><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"/><link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png"/><link rel="manifest" href="/site.webmanifest"/><meta name="viewport" content="width=device-width, initial-scale"/><meta property="og:image" content="/images/girl-g06b208c73_1920.jpg"/><meta name="og:title" content="Web Development Tips"/><meta name="twitter:card" content="summary_large_image"/><title>Blog - Web Development Tips</title><meta name="description" content="Blog - Web Development Tips"/></head><body>
+
+    
+<textarea>
+    Với Html.DevExtreme().Form<FilterDto>() dùng items.AddSimpleFor(m => m.Field), ông vẫn bind thẳng vào property của FilterDto bình thường.
+Điểm mấu chốt khi FilterDto.CustAbbr là kiểu string (chứa giá trị chuỗi "ABC"), còn SelectBox dùng ValueExpr("id"):
+ * Trong onCustAbbrChanged(e), ông lấy selectedItem.custAbbr rồi ghi đè lại đúng chuỗi custAbbr vào formData.CustAbbr (để khi submit/lấy formData map chuẩn vào FilterDto).
+ * Lưu ý tên property trên formData ở JS của DevExtreme sẽ giữ nguyên PascalCase hoặc camelCase theo cấu hình JSON của project (thường ASP.NET Core mặc định camelCase là custAbbr, custId; nếu .NET Framework / PascalCase thì là CustAbbr, CustId).
+1. Razor HTML Helper (FilterDto strongly-typed)
+@model FilterDto
+
+@(Html.DevExtreme().Form<FilterDto>()
+    .ID("formSearch")
+    .FormData(Model ?? new FilterDto())
+    .ColCount(2)
+    .Items(items => {
+        // 1. Bind thẳng vào m.CustAbbr của FilterDto
+        items.AddSimpleFor(m => m.CustAbbr)
+            .Label(l => l.Text("Cust Abbr"))
+            .Editor(e => e.SelectBox()
+                .ID("sbCustAbbr")
+                .ValueExpr("id")
+                .DisplayExpr("custAbbr")
+                .SearchEnabled(true)
+                .ShowClearButton(true)
+                .DataSource(new JS("createCustAbbrDataSource()"))
+                .OnOpened("onCustAbbrOpened")
+                .OnValueChanged("onCustAbbrChanged")
+            );
+
+        // 2. Bind thẳng vào m.CustId của FilterDto
+        items.AddSimpleFor(m => m.CustId)
+            .Label(l => l.Text("Cust ID"))
+            .Editor(e => e.SelectBox()
+                .ID("sbCustId")
+                .ValueExpr("custId")
+                .DisplayExpr("custName")
+                .SearchEnabled(true)
+                .ShowClearButton(true)
+                .Placeholder("Chọn Cust Abbr trước...")
+                .NoDataText("Vui lòng chọn Cust Abbr trước")
+                .DataSource(new JS("createCustIdDataSource()"))
+                .OnOpened("onCustIdOpened")
+            );
+    })
+)
+
+2. Script xử lý (<script>)
+(Đặt thẻ <script> này trên khối Html.DevExtreme().Form<FilterDto>() để tránh lỗi undefined khi new JS(...) chạy).
+<script>
+    let isAbbrOpened = false;
+    let isCustIdOpened = false;
+
+    function getFormInstance() {
+        return $("#formSearch").dxForm("instance");
+    }
+
+    // Helper đọc/ghi an toàn theo casing (camelCase hoặc PascalCase)
+    const FIELD_ABBR = "custAbbr"; // Đổi thành "CustAbbr" nếu JSON serializer của ông dùng PascalCase
+    const FIELD_CUST_ID = "custId"; // Đổi thành "CustId" nếu dùng PascalCase
+
+    // --- 1. DataSource & Events cho Cust Abbr ---
+    function createCustAbbrDataSource() {
+        return new DevExpress.data.DataSource({
+            paginate: true,
+            pageSize: 20,
+            store: new DevExpress.data.CustomStore({
+                key: "id",
+                byKey: function (key) {
+                    if (!key) return null;
+                    if (!isAbbrOpened) {
+                        const form = getFormInstance();
+                        const currentAbbr = form ? form.option("formData")[FIELD_ABBR] : null;
+                        return { id: key, custAbbr: currentAbbr || key };
+                    }
+                    return $.getJSON(`/api/cust-abbr/${encodeURIComponent(key)}`);
+                },
+                load: function (loadOptions) {
+                    if (!isAbbrOpened) {
+                        return { data: [], totalCount: 0 };
+                    }
+                    return $.getJSON("/api/cust-abbr", {
+                        skip: loadOptions.skip || 0,
+                        take: loadOptions.take || 20,
+                        searchValue: loadOptions.searchValue || ""
+                    }).then(function (res) {
+                        return {
+                            data: res.items,
+                            totalCount: res.totalCount
+                        };
+                    });
+                }
+            })
+        });
+    }
+
+    function onCustAbbrOpened(e) {
+        if (!isAbbrOpened) {
+            isAbbrOpened = true;
+            const ds = e.component.getDataSource();
+            ds.pageIndex(0);
+            ds.reload();
+        }
+    }
+
+    function onCustAbbrChanged(e) {
+        // Chỉ chạy khi user thực sự chọn/xóa trên UI (tránh chạy lúc init binding)
+        if (!e.event) return;
+
+        const form = getFormInstance();
+        const formData = form.option("formData");
+        const selectedItem = e.component.option("selectedItem");
+
+        // Quan trọng: SelectBox có ValueExpr("id") sẽ tự ghi id vào formData[FIELD_ABBR],
+        // nên mình ghi đè lại chuỗi custAbbr thật vào formData để khớp kiểu string của FilterDto
+        const abbrValue = selectedItem ? selectedItem.custAbbr : null;
+        formData[FIELD_ABBR] = abbrValue;
+
+        // Reset ô CustId
+        const custIdEditor = form.getEditor(FIELD_CUST_ID);
+        if (custIdEditor) {
+            custIdEditor.option("value", null);
+            formData[FIELD_CUST_ID] = null;
+            custIdEditor.option("placeholder", abbrValue ? "Chọn Cust ID..." : "Chọn Cust Abbr trước...");
+            custIdEditor.option("noDataText", abbrValue ? "Không có dữ liệu" : "Vui lòng chọn Cust Abbr trước");
+
+            // Reset cờ để lần bấm mở dropdown CustId tiếp theo sẽ gọi API với custAbbr mới
+            isCustIdOpened = false;
+        }
+    }
+
+    // --- 2. DataSource & Events cho Cust ID ---
+    function createCustIdDataSource() {
+        return new DevExpress.data.DataSource({
+            paginate: true,
+            pageSize: 20,
+            store: new DevExpress.data.CustomStore({
+                key: "custId",
+                byKey: function (key) {
+                    if (!key) return null;
+                    if (!isCustIdOpened) {
+                        return { custId: key, custName: key };
+                    }
+                    return $.getJSON(`/api/customers/${encodeURIComponent(key)}`);
+                },
+                load: function (loadOptions) {
+                    const form = getFormInstance();
+                    const custAbbr = form ? form.option("formData")[FIELD_ABBR] : null;
+
+                    if (!isCustIdOpened || !custAbbr) {
+                        return { data: [], totalCount: 0 };
+                    }
+
+                    return $.getJSON("/api/customers/by-abbr", {
+                        custAbbr: custAbbr,
+                        skip: loadOptions.skip || 0,
+                        take: loadOptions.take || 20,
+                        searchValue: loadOptions.searchValue || ""
+                    }).then(function (res) {
+                        return {
+                            data: res.items,
+                            totalCount: res.totalCount
+                        };
+                    });
+                }
+            })
+        });
+    }
+
+    function onCustIdOpened(e) {
+        const form = getFormInstance();
+        const custAbbr = form.option("formData")[FIELD_ABBR];
+
+        if (!custAbbr) {
+            DevExpress.ui.notify("Vui lòng chọn Cust Abbr trước!", "warning", 2000);
+            return;
+        }
+
+        if (!isCustIdOpened) {
+            isCustIdOpened = true;
+            const ds = e.component.getDataSource();
+            ds.pageIndex(0);
+            ds.reload();
+        }
+    }
+</script>
+
+Lưu ý khi dùng AddSimpleFor:
+ * Nếu ông dùng form.option("formData") để gửi AJAX search thì formData.custAbbr luôn là chuỗi "ABC" (không bị biến thành id).
+ * Nếu ông submit form HTML truyền thống (không phải AJAX), vì dxSelectBox có ValueExpr("id") nên input ẩn của nó vẫn mang value là id. Lúc đó chỉ cần dùng AJAX gửi form.option("formData") là sạch nhất, không bị lệch kiểu int vs string khi bind vào FilterDto ở backend.
+
+</textarea>
+
+
+<textarea>
+    Được hoàn toàn ông nhé. Với Html.DevExtreme().DataGrid<T>(), ông dùng .EditCellTemplate(new JS("...")) và .SetCellValue("...") trên từng cột để gọi các hàm JS đã viết sẵn.
+Dưới đây là code mẫu đầy đủ cho file .cshtml (dùng chung logic isOpened, byKey, paginate: true, giữ nguyên key: "id" cho CustAbbr và cascade sang CustId):
+1. Script xử lý (<script>)
+(Đặt khối <script> này trên Html.DevExtreme().DataGrid(...) để tránh lỗi undefined khi new JS(...) khởi tạo).
+<script>
+    // --- 1. SET CELL VALUE & EDIT CELL TEMPLATE CHO CUST ABBR ---
+    function setCustAbbrCellValue(rowData, value) {
+        rowData.custAbbr = value; // Đổi thành rowData.CustAbbr nếu JSON dùng PascalCase
+        rowData.custId = null;    // Đổi thành rowData.CustId nếu JSON dùng PascalCase
+        rowData.custName = null;
+    }
+
+    function custAbbrEditCellTemplate(cellElement, cellInfo) {
+        const currentAbbr = cellInfo.value; // Chuỗi hiện tại trên dòng (VD: "ABC")
+        let isOpened = false;
+
+        const ds = new DevExpress.data.DataSource({
+            paginate: true,
+            pageSize: 20,
+            store: new DevExpress.data.CustomStore({
+                key: "id",
+                byKey: function (key) {
+                    if (!key) return null;
+                    // Chưa mở dropdown -> trả tạm text từ rowData, KHÔNG gọi API
+                    if (!isOpened) {
+                        return { id: key, custAbbr: currentAbbr || key };
+                    }
+                    return $.getJSON(`/api/cust-abbr/${encodeURIComponent(key)}`);
+                },
+                load: function (loadOptions) {
+                    if (!isOpened) {
+                        return { data: [], totalCount: 0 };
+                    }
+                    return $.getJSON("/api/cust-abbr", {
+                        skip: loadOptions.skip || 0,
+                        take: loadOptions.take || 20,
+                        searchValue: loadOptions.searchValue || ""
+                    }).then(function (res) {
+                        return {
+                            data: res.items,
+                            totalCount: res.totalCount
+                        };
+                    });
+                }
+            })
+        });
+
+        $("<div>").appendTo(cellElement).dxSelectBox({
+            dataSource: ds,
+            valueExpr: "id",
+            displayExpr: "custAbbr",
+            value: currentAbbr || null,
+            searchEnabled: true,
+            showClearButton: true,
+            onOpened: function (e) {
+                if (!isOpened) {
+                    isOpened = true;
+                    const dataSource = e.component.getDataSource();
+                    dataSource.pageIndex(0);
+                    dataSource.reload();
+                }
+            },
+            onValueChanged: function (e) {
+                if (!e.event) return; // Bỏ qua lúc init binding
+
+                const selectedItem = e.component.option("selectedItem");
+                // Lưu thêm id vào rowData trước khi gọi setValue (nếu API CustId cần lọc theo id)
+                cellInfo.data.custAbbrId = selectedItem ? selectedItem.id : null;
+
+                // Gọi setCustAbbrCellValue -> lưu chuỗi custAbbr & reset custId = null
+                cellInfo.setValue(selectedItem ? selectedItem.custAbbr : null);
+            }
+        });
+    }
+
+    // --- 2. EDIT CELL TEMPLATE CHO CUST ID ---
+    function custIdEditCellTemplate(cellElement, cellInfo) {
+        const currentCustId = cellInfo.value;
+        const currentAbbr = cellInfo.data.custAbbr; // hoặc cellInfo.data.CustAbbr
+        let isOpened = false;
+
+        const ds = new DevExpress.data.DataSource({
+            paginate: true,
+            pageSize: 20,
+            store: new DevExpress.data.CustomStore({
+                key: "custId",
+                byKey: function (key) {
+                    if (!key) return null;
+                    if (!isOpened) {
+                        return { custId: key, custName: cellInfo.data.custName || key };
+                    }
+                    return $.getJSON(`/api/customers/${encodeURIComponent(key)}`);
+                },
+                load: function (loadOptions) {
+                    if (!isOpened || !currentAbbr) {
+                        return { data: [], totalCount: 0 };
+                    }
+                    return $.getJSON("/api/customers/by-abbr", {
+                        custAbbr: currentAbbr,
+                        skip: loadOptions.skip || 0,
+                        take: loadOptions.take || 20,
+                        searchValue: loadOptions.searchValue || ""
+                    }).then(function (res) {
+                        return {
+                            data: res.items,
+                            totalCount: res.totalCount
+                        };
+                    });
+                }
+            })
+        });
+
+        $("<div>").appendTo(cellElement).dxSelectBox({
+            dataSource: ds,
+            valueExpr: "custId",
+            displayExpr: "custName",
+            value: currentCustId || null,
+            searchEnabled: true,
+            showClearButton: true,
+            placeholder: currentAbbr ? "Chọn Cust ID..." : "Chọn Cust Abbr trước...",
+            noDataText: currentAbbr ? "Không có dữ liệu" : "Vui lòng chọn Cust Abbr trước",
+            onOpened: function (e) {
+                if (!currentAbbr) {
+                    DevExpress.ui.notify("Vui lòng chọn Cust Abbr trước!", "warning", 2000);
+                    return;
+                }
+                if (!isOpened) {
+                    isOpened = true;
+                    const dataSource = e.component.getDataSource();
+                    dataSource.pageIndex(0);
+                    dataSource.reload();
+                }
+            },
+            onValueChanged: function (e) {
+                if (!e.event) return;
+
+                const selectedItem = e.component.option("selectedItem");
+                cellInfo.data.custName = selectedItem ? selectedItem.custName : null;
+                cellInfo.setValue(e.value);
+            }
+        });
+    }
+</script>
+
+2. Razor HTML Helper (Html.DevExtreme().DataGrid<T>())
+@(Html.DevExtreme().DataGrid<YourRowDto>()
+    .ID("gridContainer")
+    .KeyExpr("id") // Đổi đúng tên key của YourRowDto
+    .Editing(editing => editing
+        .Mode(GridEditMode.Row) // hoặc Batch / Cell
+        .AllowUpdating(true)
+        .AllowAdding(true)
+    )
+    .Columns(columns => {
+        // Cột CustAbbr
+        columns.AddFor(m => m.CustAbbr)
+            .Caption("Cust Abbr")
+            .SetCellValue("setCustAbbrCellValue")
+            .EditCellTemplate(new JS("custAbbrEditCellTemplate"));
+
+        // Cột CustId
+        columns.AddFor(m => m.CustId)
+            .Caption("Cust ID")
+            .EditCellTemplate(new JS("custIdEditCellTemplate"));
+    })
+)
+
+Lưu ý nhanh khi chạy thực tế
+ * Tự động tách biệt giữa các dòng: Vì biến isOpened nằm bên trong hàm custAbbrEditCellTemplate và custIdEditCellTemplate, mỗi khi user edit dòng khác (hoặc đổi CustAbbr làm setCustAbbrCellValue trigger render lại ô CustId), nó đều tự có 1 biến isOpened = false mới — không bị đụng trạng thái giữa các dòng.
+ * Casing JSON: Kiểm tra rowData.custAbbr / cellInfo.data.custAbbr trong JS khớp với casing mà backend ASP.NET trả về (camelCase hay PascalCase).
+ * URL API: Ông có thể thay chuỗi /api/... bằng @Url.Action("ActionName", "ControllerName") để an toàn khi deploy dưới virtual directory.
+Ông đang dùng GridEditMode.Row, Batch hay Cell trên grid này để tôi lưu ý thêm chỗ đồng bộ nếu cần?
+
+</textarea>
+    
+<textarea>
+    Với GridEditMode.Batch, có 3 điểm quan trọng ông cần lưu ý so với Row mode để tránh bị lệch giá trị giữa các dòng hoặc không lưu được:
+ * Không sửa trực tiếp cellInfo.data.custAbbrId = ... hay cellInfo.data.custName = ...: Trong Batch mode, dxDataGrid lưu các thay đổi tạm vào mảng editing.changes chứ chưa ghi đè vào dataSource gốc. Nếu gán trực tiếp vào cellInfo.data, khi user bấm Save hoặc chuyển ô, giá trị đó dễ bị mất hoặc bị reset.
+   * Cách đúng: Dùng rowData bên trong setCellValue(rowData, value) để reset custId = null, hoặc gọi e.component.cellValue(rowIndex, "custId", null) nếu cần.
+ * Đọc currentAbbr trong custIdEditCellTemplate: cellInfo.data.custAbbr trong Batch mode đã được DevExtreme tự merge với các thay đổi chưa Save (nhờ setCellValue), nên đọc cellInfo.data.custAbbr vẫn lấy được giá trị mới nhất ông vừa chọn ở ô CustAbbr.
+ * Đóng ô edit sau khi chọn xong: Khi dùng dxSelectBox trong EditCellTemplate ở Batch mode, việc gọi cellInfo.setValue(...) sẽ cập nhật giá trị vào changes. Nếu người dùng nhấn ra ngoài (hoặc nhấn Enter/Tab), grid sẽ tự thoát chế độ edit và hiển thị viền xanh lá báo ô đã được sửa.
+Dưới đây là bản chỉnh gọn lại chuẩn nhất cho GridEditMode.Batch:
+<script>
+    // 1. SetCellValue cho cột CustAbbr (tự ghi vào editing.changes của Batch mode)
+    function setCustAbbrCellValue(rowData, value, currentRowData) {
+        rowData.custAbbr = value;
+        rowData.custId = null; // Reset CustId khi đổi CustAbbr -> tự xóa trắng ô CustId trên dòng đó
+        rowData.custName = null;
+    }
+
+    // 2. EditCellTemplate cho CustAbbr
+    function custAbbrEditCellTemplate(cellElement, cellInfo) {
+        const currentAbbr = cellInfo.value;
+        let isOpened = false;
+
+        const ds = new DevExpress.data.DataSource({
+            paginate: true,
+            pageSize: 20,
+            store: new DevExpress.data.CustomStore({
+                key: "id",
+                byKey: function (key) {
+                    if (!key) return null;
+                    if (!isOpened) {
+                        return { id: key, custAbbr: currentAbbr || key };
+                    }
+                    return $.getJSON(`/api/cust-abbr/${encodeURIComponent(key)}`);
+                },
+                load: function (loadOptions) {
+                    if (!isOpened) {
+                        return { data: [], totalCount: 0 };
+                    }
+                    return $.getJSON("/api/cust-abbr", {
+                        skip: loadOptions.skip || 0,
+                        take: loadOptions.take || 20,
+                        searchValue: loadOptions.searchValue || ""
+                    }).then(function (res) {
+                        return { data: res.items, totalCount: res.totalCount };
+                    });
+                }
+            })
+        });
+
+        $("<div>").appendTo(cellElement).dxSelectBox({
+            dataSource: ds,
+            valueExpr: "id",
+            displayExpr: "custAbbr",
+            value: currentAbbr || null,
+            searchEnabled: true,
+            showClearButton: true,
+            onOpened: function (e) {
+                if (!isOpened) {
+                    isOpened = true;
+                    const dataSource = e.component.getDataSource();
+                    dataSource.pageIndex(0);
+                    dataSource.reload();
+                }
+            },
+            onValueChanged: function (e) {
+                if (!e.event) return;
+
+                const selectedItem = e.component.option("selectedItem");
+                const newAbbr = selectedItem ? selectedItem.custAbbr : null;
+
+                // Batch mode: dùng cellInfo.setValue() để DevExtreme tự ghi vào editing.changes
+                // và kích hoạt setCustAbbrCellValue (reset custId = null)
+                cellInfo.setValue(newAbbr);
+            }
+        });
+    }
+
+    // 3. EditCellTemplate cho CustId
+    function custIdEditCellTemplate(cellElement, cellInfo) {
+        const currentCustId = cellInfo.value;
+        // Trong Batch mode, cellInfo.data đã tự chứa giá trị custAbbr mới nhất vừa sửa (chưa Save)
+        const currentAbbr = cellInfo.data.custAbbr;
+        let isOpened = false;
+
+        const ds = new DevExpress.data.DataSource({
+            paginate: true,
+            pageSize: 20,
+            store: new DevExpress.data.CustomStore({
+                key: "custId",
+                byKey: function (key) {
+                    if (!key) return null;
+                    if (!isOpened) {
+                        return { custId: key, custName: cellInfo.data.custName || key };
+                    }
+                    return $.getJSON(`/api/customers/${encodeURIComponent(key)}`);
+                },
+                load: function (loadOptions) {
+                    if (!isOpened || !currentAbbr) {
+                        return { data: [], totalCount: 0 };
+                    }
+                    return $.getJSON("/api/customers/by-abbr", {
+                        custAbbr: currentAbbr,
+                        skip: loadOptions.skip || 0,
+                        take: loadOptions.take || 20,
+                        searchValue: loadOptions.searchValue || ""
+                    }).then(function (res) {
+                        return { data: res.items, totalCount: res.totalCount };
+                    });
+                }
+            })
+        });
+
+        $("<div>").appendTo(cellElement).dxSelectBox({
+            dataSource: ds,
+            valueExpr: "custId",
+            displayExpr: "custName",
+            value: currentCustId || null,
+            searchEnabled: true,
+            showClearButton: true,
+            placeholder: currentAbbr ? "Chọn Cust ID..." : "Chọn Cust Abbr trước...",
+            noDataText: currentAbbr ? "Không có dữ liệu" : "Vui lòng chọn Cust Abbr trước",
+            onOpened: function (e) {
+                if (!currentAbbr) {
+                    DevExpress.ui.notify("Vui lòng chọn Cust Abbr trước!", "warning", 2000);
+                    return;
+                }
+                if (!isOpened) {
+                    isOpened = true;
+                    const dataSource = e.component.getDataSource();
+                    dataSource.pageIndex(0);
+                    dataSource.reload();
+                }
+            },
+            onValueChanged: function (e) {
+                if (!e.event) return;
+                cellInfo.setValue(e.value);
+            }
+        });
+    }
+</script>
+
+Lưu ý thêm khi dùng GridEditMode.Batch:
+ * Chặn sửa các dòng Approved: Vì dùng Batch mode, ông bắt buộc phải có sự kiện onEditingStart như đã trao đổi lúc đầu (nếu e.data.status === "Approved" thì e.cancel = true;) để chặn user click vào ô sửa trực tiếp.
+ * Khi API trả về tên custName cho cột CustId: Nếu ông muốn ô CustId sau khi thoát chế độ edit hiển thị custName thay vì custId, có thể gọi thêm cellInfo.component.cellValue(cellInfo.rowIndex, "custName", selectedItem ? selectedItem.custName : null); ngay trong onValueChanged của CustId.
+
+</textarea>
+    
+<textarea>
+    Trong GridEditMode.Batch, cách chuẩn và đơn giản nhất để set giá trị cho cột custName ngay khi chọn xong custId là gọi cellInfo.component.cellValue(...) bên trong sự kiện onValueChanged của dxSelectBox ở cột custId (lấy selectedItem vừa chọn).
+1. Cập nhật onValueChanged trong custIdEditCellTemplate
+function custIdEditCellTemplate(cellElement, cellInfo) {
+    // ... giữ nguyên phần khai báo ds và các option khác ...
+
+    $("<div>").appendTo(cellElement).dxSelectBox({
+        // ... giữ nguyên các option ...
+        onValueChanged: function (e) {
+            if (!e.event) return;
+
+            const selectedItem = e.component.option("selectedItem");
+            const newCustName = selectedItem ? selectedItem.custName : null;
+
+            // 1. Set giá trị cho chính ô custId
+            cellInfo.setValue(e.value);
+
+            // 2. Set giá trị cho ô custName trên cùng dòng (tự ghi vào editing.changes của Batch mode)
+            cellInfo.component.cellValue(cellInfo.rowIndex, "custName", newCustName);
+        }
+    });
+}
+
+(Lưu ý: đổi "custName" thành "CustName" nếu JSON backend của ông trả về PascalCase).
+2. Khai báo thêm cột CustName trên Razor Helper
+Nếu ông chỉ muốn CustName tự điền theo CustId (không cho user gõ sửa tay trực tiếp), thêm .AllowEditing(false):
+columns.AddFor(m => m.CustName)
+    .Caption("Cust Name")
+    .AllowEditing(false);
+
+3. Kiểm tra lại hàm setCustAbbrCellValue
+Ở đoạn trước, trong setCustAbbrCellValue mình đã có sẵn dòng reset custName:
+function setCustAbbrCellValue(rowData, value, currentRowData) {
+    rowData.custAbbr = value;
+    rowData.custId = null;
+    rowData.custName = null; // Đổi custAbbr -> tự xóa trắng cả custId lẫn custName
+}
+
+Như vậy khi ông:
+ * Chọn CustId mới: custId và custName đều tự cập nhật và hiện viền xanh lá báo đã thay đổi trong Batch mode.
+ * Xóa trắng CustId (nút Clear): custName tự reset về null.
+ * Đổi CustAbbr: cả custId lẫn custName đều tự xóa trắng về null.
+
+</textarea>
+    
+    
+    <!--
 <textarea>
     Chuẩn bài luôn ông ơi! Với kiểu dữ liệu CustId có nhiều dòng + cần gộp ReportCode + dùng DataSourceLoader thì tạo SQL View là chân ái: code C# cực gọn, không bao giờ lo lỗi dịch LINQ của EF Core, lại còn filter/sort/search mượt cả trên cột ReportTypeCode từ dxDataGrid.
 1. Tạo SQL View (vw_CustomerGrouped)
@@ -285,6 +846,8 @@ Lưu ý cực quan trọng khi dùng JsonConvert.PopulateObject với DXBatchUpd
  * Khi user insert dòng mới trên DevExtreme, mChange.key mặc định của DevExtreme là một chuỗi GUID ngẫu nhiên (ví dụ "_dx_12345..."). Code trên đã handle sẵn: typeof masterKey === "number" && masterKey > 0 để tránh gửi nhầm lệnh remove lên server nếu user lỡ thêm dòng mới ở client rồi lại tick checkbox xóa ngay trước khi bấm Save!
 
 </textarea>
+
+    -->
     <!--
 <textarea id="story1" name="story1" rows="5" cols="33">
 [DisallowConcurrentExecution]
