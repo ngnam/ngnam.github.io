@@ -557,8 +557,297 @@ Như vậy khi ông:
  * Đổi CustAbbr: cả custId lẫn custName đều tự xóa trắng về null.
 
 </textarea>
+Nếu ý ông là so sánh cách dùng byKey tự viết (custom) với byKey mặc định (default) của DevExtreme (hoặc dùng byKey trả về giá trị mặc định/có sẵn từ rowData), thì sự khác nhau như sau:
+1. Khi nào dùng được byKey mặc định (không cần tự viết)?
+ * Khi ông dùng ArrayStore, ODataStore, AspNet.Data, hoặc CustomStore có loadMode: "raw".
+ * Lúc này DevExtreme đã tải toàn bộ mảng về client nên nó tự tìm item trong mảng theo key mà ông không cần viết hàm byKey.
+2. Khi nào BẮT BUỘC tự viết byKey?
+ * Khi ông dùng CustomStore ở chế độ loadMode: "processed" (mặc định khi dùng paginate: true cuộn để load tiếp).
+ * Nếu ông không viết byKey, DevExtreme sẽ báo lỗi runtime (E4011 - Custom Store method is not implemented or is not a function: byKey) ngay khi dxSelectBox cố gắng hiển thị value ban đầu.
+3. Mẹo dùng byKey trả về giá trị mặc định (default / Promise.resolve)
+Với bài toán của ông (chưa mở dropdown thì không gọi API, chỉ lấy custAbbr hiện tại trên dòng), ông có thể dùng $.Deferred().resolve(...) hoặc Promise.resolve(...) (hoặc trả về trực tiếp object):
+byKey: function (key) {
+    if (!key) {
+        return $.Deferred().resolve(null).promise();
+    }
+
+    // Dùng giá trị mặc định từ dòng hiện tại khi chưa mở dropdown
+    if (!isOpened) {
+        return $.Deferred().resolve({
+            id: key,
+            custAbbr: currentAbbr || key
+        }).promise();
+    }
+
+    // Khi đã mở dropdown và cần lấy bản ghi thật từ server
+    return $.getJSON(`/api/cust-abbr/${encodeURIComponent(key)}`);
+}
+
+Tóm lại:
+ * Nếu không phân trang (loadMode: "raw"): bỏ byKey, dùng mặc định của DevExtreme.
+ * Nếu có phân trang (paginate: true): bắt buộc khai báo byKey trong CustomStore; trả về object mặc định từ rowData khi !isOpened, và gọi API khi đã mở.
+
+<textarea>
+Trong ABP Framework, chỗ chuẩn nhất để đặt class này là project *.Domain.Shared.
+Lý do chọn *.Domain.Shared
+ * Tất cả các layer đều reference tới nó: Từ Domain, Application.Contracts, Application, EntityFrameworkCore cho đến HttpApi/Web đều gọi dùng lại được mà không bị lỗi circular dependency.
+ * Đúng trách nhiệm: StringFormatter chỉ là pure helper/extension xử lý chuỗi, không dính dáng tới database, entity hay business rule nào nên nằm ở đây là sạch nhất.
+> Cấu trúc gợi ý: *.Domain.Shared/Extensions/StringFormatterExtensions.cs (hoặc thư mục Helpers/).
+> 
+Một số trường hợp ngoại lệ
+ * Chỉ dùng riêng ở Application layer (ví dụ chỉ format tên file export / thông báo ở AppService): có thể đặt trong *.Application/Helpers/.
+ * Solution dạng Microservice / nhiều module: nên đặt ở project dùng chung (*.Shared hoặc module Core/Common *.Domain.Shared) để các service khác tái sử dụng.
+Gợi ý chuyển thành Extension Method (dùng cho sướng tay hơn)
+Nếu ông muốn gọi kiểu template.FormatString(data) thay vì StringFormatter.FormatString(template, data) thì chỉ cần thêm từ khóa this:
+using System;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+
+namespace YourProject.Extensions // hoặc namespace root của Domain.Shared
+{
+    public static class StringFormatterExtensions
+    {
+        public static string FormatString(this string template, Dictionary<string, object> data)
+        {
+            if (string.IsNullOrEmpty(template) || data == null)
+                return template;
+
+            var caseInsensitiveData = new Dictionary<string, object>(data, StringComparer.OrdinalIgnoreCase);
+
+            return Regex.Replace(template, @"\[([^\]]+)\]", match =>
+            {
+                string key = match.Groups[1].Value;
+                return caseInsensitiveData.TryGetValue(key, out var value)
+                    ? value?.ToString() ?? string.Empty
+                    : match.Value;
+            });
+        }
+    }
+}
+
+Khi dùng chỉ cần:
+string output = "xxx.[CustomerId].[mainid]".FormatString(data);
+
+</textarea>
+
+
+<textarea>
+Dưới đây là hàm BatchSaveAsync hoàn chỉnh khớp với đúng class DataChangeDto của ông (public object? Data { get; set; }).
+Vì Data là kiểu object?, khi ASP.NET Core bind JSON từ DevExtreme lên, thực tế nó có thể là JsonElement (nếu dùng System.Text.Json) hoặc JObject (nếu dùng Newtonsoft.Json). Mình viết sẵn hàm helper ParseData dùng ToString() rồi deserialize về CustomerBatchDataDto + lấy danh sách các key thực sự có trong Data để chạy ngon bất kể project đang cấu hình serializer nào.
+using System.Text.Json;
+
+// ==================== DTO ====================
+public class DataChangeDto
+{
+    public string Type { get; set; }   // "insert", "update", "remove"
+    public int? Key { get; set; }      // Id dòng đại diện (null khi insert)
+    public object? Data { get; set; }  // Object động từ DevExtreme e.changes
+}
+
+public class CustomerBatchDataDto
+{
+    public string? CustId { get; set; }
+    public string? CurentFormatUse { get; set; }
+    public List<string>? ReportTypes { get; set; } // VD: ["a", "b"]
+    // ... các cột chung khác (nên để nullable)
+}
+
+// ==================== SERVICE ====================
+public async Task BatchSaveAsync(List<DataChangeDto> changes)
+{
+    if (changes == null || changes.Count == 0)
+        return;
+
+    var jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+
+    // 1. Lấy map ReportCode -> ReportTypeId (1 query)
+    var reportTypeMap = await _reportTypeRepository.AsNoTracking()
+        .ToDictionaryAsync(x => x.ReportCode, x => x.Id);
+
+    // 2. Map Key (Id dòng đại diện) -> CustId (1 query)
+    var representativeIds = changes
+        .Where(x => x.Key.HasValue)
+        .Select(x => x.Key!.Value)
+        .Distinct()
+        .ToList();
+
+    var keyToCustId = representativeIds.Any()
+        ? await _customerRepository.AsNoTracking()
+            .Where(x => representativeIds.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, x => x.CustId)
+        : new Dictionary<int, string>();
+
+    // 3. Load toàn bộ các dòng DB thuộc các CustId bị ảnh hưởng (1 query, có tracking)
+    var affectedCustIds = keyToCustId.Values.Distinct().ToList();
+    var allExistingRows = affectedCustIds.Any()
+        ? await _customerRepository
+            .Where(x => affectedCustIds.Contains(x.CustId))
+            .ToListAsync()
+        : new List<Customer>();
+
+    var rowsByCustId = allExistingRows
+        .GroupBy(x => x.CustId)
+        .ToDictionary(g => g.Key, g => g.ToList());
+
+    // 4. Duyệt từng change
+    foreach (var change in changes)
+    {
+        var type = change.Type?.ToLowerInvariant();
+
+        switch (type)
+        {
+            case "remove":
+            {
+                if (!change.Key.HasValue) continue;
+                if (!keyToCustId.TryGetValue(change.Key.Value, out var custId)) continue;
+                if (!rowsByCustId.TryGetValue(custId, out var rowsToRemove)) continue;
+
+                _customerRepository.RemoveRange(rowsToRemove);
+                rowsByCustId.Remove(custId);
+                break;
+            }
+
+            case "update":
+            {
+                if (!change.Key.HasValue || change.Data == null) continue;
+                if (!keyToCustId.TryGetValue(change.Key.Value, out var custId)) continue;
+                if (!rowsByCustId.TryGetValue(custId, out var existingRows)) continue;
+
+                // Parse object? -> DTO + danh sách tên field user thực sự đã sửa
+                var (data, changedFields) = ParseChangeData(change.Data, jsonOptions);
+                if (data == null) continue;
+
+                // Lấy dòng đại diện làm mẫu TRƯỚC khi xóa (phòng trường hợp chính nó bị xóa)
+                var templateRow = existingRows.FirstOrDefault(x => x.Id == change.Key.Value)
+                    ?? existingRows.FirstOrDefault();
+
+                // 4a. Nếu user có sửa cột ReportTypes thì mới diff danh sách a, b, c
+                if (changedFields.Contains("reportTypes"))
+                {
+                    var targetReportTypeIds = (data.ReportTypes ?? new List<string>())
+                        .Where(code => !string.IsNullOrWhiteSpace(code) && reportTypeMap.ContainsKey(code))
+                        .Select(code => reportTypeMap[code])
+                        .Distinct()
+                        .ToList();
+
+                    // Xóa các dòng không còn trong mảng mới (VD: bỏ c)
+                    var toDelete = existingRows
+                        .Where(x => !targetReportTypeIds.Contains(x.ReportTypeId))
+                        .ToList();
+
+                    if (toDelete.Any())
+                    {
+                        _customerRepository.RemoveRange(toDelete);
+                        existingRows.RemoveAll(x => toDelete.Contains(x));
+                    }
+
+                    // Thêm các dòng mới có trong mảng mới nhưng chưa có trong DB
+                    var existingRtIds = existingRows.Select(x => x.ReportTypeId).ToHashSet();
+                    var toInsert = targetReportTypeIds
+                        .Where(rtId => !existingRtIds.Contains(rtId))
+                        .Select(rtId => new Customer
+                        {
+                            CustId = custId,
+                            CurentFormatUse = changedFields.Contains("curentFormatUse")
+                                ? data.CurentFormatUse
+                                : templateRow?.CurentFormatUse,
+                            ReportTypeId = rtId
+                            // ... copy thêm các cột chung khác tương tự
+                        })
+                        .ToList();
+
+                    if (toInsert.Any())
+                    {
+                        await _customerRepository.AddRangeAsync(toInsert);
+                        existingRows.AddRange(toInsert);
+                    }
+                }
+
+                // 4b. Cập nhật các cột chung (chỉ cập nhật cột có mặt trong e.changes, kể cả khi user xóa trắng thành null)
+                if (changedFields.Contains("curentFormatUse"))
+                {
+                    foreach (var row in existingRows)
+                    {
+                        row.CurentFormatUse = data.CurentFormatUse;
+                    }
+                }
+
+                // ... lặp lại pattern `if (changedFields.Contains("tenCot"))` cho các cột chung khác
+                break;
+            }
+
+            case "insert":
+            {
+                if (change.Data == null) continue;
+
+                var (data, _) = ParseChangeData(change.Data, jsonOptions);
+                if (data == null || string.IsNullOrWhiteSpace(data.CustId)) continue;
+
+                var targetReportTypeIds = (data.ReportTypes ?? new List<string>())
+                    .Where(code => !string.IsNullOrWhiteSpace(code) && reportTypeMap.ContainsKey(code))
+                    .Select(code => reportTypeMap[code])
+                    .Distinct()
+                    .ToList();
+
+                var newRows = targetReportTypeIds.Select(rtId => new Customer
+                {
+                    CustId = data.CustId,
+                    CurentFormatUse = data.CurentFormatUse,
+                    ReportTypeId = rtId
+                    // ... gán các cột chung khác từ data
+                }).ToList();
+
+                if (newRows.Any())
+                {
+                    await _customerRepository.AddRangeAsync(newRows);
+                }
+                break;
+            }
+        }
+    }
+
+    // 5. Commit toàn bộ trong 1 transaction duy nhất
+    await _dbContext.SaveChangesAsync();
+}
+
+// ==================== HELPER ====================
+private static (CustomerBatchDataDto? Data, HashSet<string> Fields) ParseChangeData(
+    object rawData,
+    JsonSerializerOptions options)
+{
+    var json = rawData is JsonElement je
+        ? je.GetRawText()
+        : rawData.ToString() ?? "{}";
+
+    var data = JsonSerializer.Deserialize<CustomerBatchDataDto>(json, options);
+
+    using var doc = JsonDocument.Parse(json);
+    var fields = doc.RootElement.ValueKind == JsonValueKind.Object
+        ? doc.RootElement.EnumerateObject()
+            .Select(p => p.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase)
+        : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    return (data, fields);
+}
+
+Điểm ăn tiền của bản này
+ * Không phụ thuộc serializer: Dù backend của ông chạy System.Text.Json hay Newtonsoft.Json thì ParseChangeData vẫn bóc đúng dữ liệu và danh sách field.
+ * An toàn khi user xóa trắng ô: Dùng changedFields.Contains("curentFormatUse") nên nếu user xóa trắng thành null vẫn update xuống DB chuẩn xác (khác với check != null).
+ * Không mất dữ liệu mẫu: templateRow được lấy trước khi toDelete xóa dòng đại diện, đảm bảo khi insert thêm ReportType mới vẫn clone đủ các cột chung.
+
+</textarea>
+
     
-    
+
+<textarea>
+
+</textarea>
+
+
+<textarea>
+
+</textarea>
     <!--
 <textarea>
     Chuẩn bài luôn ông ơi! Với kiểu dữ liệu CustId có nhiều dòng + cần gộp ReportCode + dùng DataSourceLoader thì tạo SQL View là chân ái: code C# cực gọn, không bao giờ lo lỗi dịch LINQ của EF Core, lại còn filter/sort/search mượt cả trên cột ReportTypeCode từ dxDataGrid.
