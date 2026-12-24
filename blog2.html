@@ -1,5 +1,70 @@
 <!DOCTYPE html><html lang="en"><head><meta charSet="utf-8"/><link rel="apple-touch-icon" sizes="512x512" href="/android-chrome-512x512.png"/><link rel="apple-touch-icon" sizes="192x192" href="/android-chrome-192x192.png"/><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"/><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"/><link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png"/><link rel="manifest" href="/site.webmanifest"/><meta name="viewport" content="width=device-width, initial-scale"/><meta property="og:image" content="/images/girl-g06b208c73_1920.jpg"/><meta name="og:title" content="Web Development Tips"/><meta name="twitter:card" content="summary_large_image"/><title>Blog - Web Development Tips</title><meta name="description" content="Blog - Web Development Tips"/></head><body>
 <textarea>
+    Chuẩn bài luôn ông ơi! Với kiểu dữ liệu CustId có nhiều dòng + cần gộp ReportCode + dùng DataSourceLoader thì tạo SQL View là chân ái: code C# cực gọn, không bao giờ lo lỗi dịch LINQ của EF Core, lại còn filter/sort/search mượt cả trên cột ReportTypeCode từ dxDataGrid.
+1. Tạo SQL View (vw_CustomerGrouped)
+Dùng ROW_NUMBER() để chọn đúng 1 dòng đại diện cho mỗi custid, kết hợp STRING_AGG (đã loại trùng DISTINCT) để nối reportcode:
+CREATE OR ALTER VIEW dbo.vw_CustomerGrouped
+AS
+WITH ReportCodes AS (
+    SELECT 
+        t.custid,
+        STRING_AGG(t.reportcode, ', ') WITHIN GROUP (ORDER BY t.reportcode) AS ReportTypeCode
+    FROM (
+        SELECT DISTINCT 
+            c.custid, 
+            rt.reportcode
+        FROM dbo.customer c
+        INNER JOIN dbo.reporttype rt ON c.reporttypeid = rt.id
+    ) t
+    GROUP BY t.custid
+),
+CustomerRanked AS (
+    SELECT 
+        c.*,
+        -- Đổi ORDER BY c.id ASC thành DESC (hoặc CreationTime DESC) nếu muốn lấy dòng mới nhất
+        ROW_NUMBER() OVER (PARTITION BY c.custid ORDER BY c.id ASC) AS rn
+    FROM dbo.customer c
+)
+SELECT 
+    cr.*,
+    rc.ReportTypeCode
+FROM CustomerRanked cr
+LEFT JOIN ReportCodes rc ON cr.custid = rc.custid
+WHERE cr.rn = 1;
+
+2. Map View vào EF Core
+Tạo class DTO/Entity tương ứng:
+public class CustomerGroupedView
+{
+    public int Id { get; set; } // hoặc Guid
+    public string CustId { get; set; }
+    public string CurentFormatUse { get; set; }
+    public int? ReportTypeId { get; set; }
+    // ... các cột khác của bảng customer
+
+    public string ReportTypeCode { get; set; }
+}
+
+Trong OnModelCreating của DbContext:
+modelBuilder.Entity<CustomerGroupedView>(eb =>
+{
+    eb.HasNoKey(); // View chỉ để đọc
+    eb.ToView("vw_CustomerGrouped", "dbo");
+});
+
+3. Gọi với DataSourceLoader trong AppService
+Code giờ chỉ còn đúng 2 dòng:
+public async Task<LoadResult> GetListAsync(DataSourceLoadOptions loadOptions)
+{
+    var query = _dbContext.Set<CustomerGroupedView>().AsNoTracking();
+    return await DataSourceLoader.LoadAsync(query, loadOptions);
+}
+
+> Mẹo nhỏ: Nếu bên frontend bạn vẫn muốn nhận thêm dạng mảng List<string> ReportTypes để render tag/chip trên dxDataGrid, thì ở CustomerGroupedView cứ thêm 1 property [NotMapped] public List<string> ReportTypes => string.IsNullOrWhiteSpace(ReportTypeCode) ? new() : ReportTypeCode.Split(", ").ToList(); là có cả chuỗi lẫn mảng mà không tốn thêm query nào.
+> 
+
+</textarea> 
+    <textarea>
     À, hiểu ý bro luôn! Bro dùng chính cái format changes nguyên bản của DevExtreme ({ key, type, data }) để đỡ phải transform qua lại trên JS, rồi lên Server dùng JsonConvert.PopulateObject để đè thẳng những field bị thay đổi vào Entity (Partial Update chuẩn bài luôn, không sợ bị ghi đè null vào các cột không sửa!).
 Nếu giữ nguyên cấu trúc DXBatchUpdate cho cả Master và Detail, thì bài toán của bro chỉ cần mở rộng thêm 1 property DetailChanges lồng bên trong DXBatchUpdate của Master là xong!
 Dưới đây là thiết kế đồng bộ từ Backend (.NET 10 + Newtonsoft.Json) xuống JS Client theo đúng chuẩn DXBatchUpdate của bro:
