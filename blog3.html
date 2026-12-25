@@ -1,0 +1,314 @@
+<textarea cols="100" rows="100" style="width:100vw;">
+Dưới đây là bản tổng hợp hoàn chỉnh gồm DTO, BatchSaveAsync (đủ Insert / Update / Delete), ApprovalAsync (có check đã duyệt và throw UserFriendlyException để rollback UoW), cùng các hàm helper chuẩn ABP Framework (dùng khóa chính Guid):
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Volo.Abp;
+using Volo.Abp.Application.Services;
+using Volo.Abp.Domain.Repositories;
+
+namespace YourProject.Customers
+{
+    // ==================== DTO ====================
+    public class DataChangeDto
+    {
+        public string Type { get; set; }   // "insert", "update", "remove"
+        public object? Key { get; set; }   // Guid dòng đại diện (null hoặc key tạm khi insert)
+        public object? Data { get; set; }  // Object động từ DevExtreme e.changes
+    }
+
+    public class CustomerBatchDataDto
+    {
+        public string? CustId { get; set; }
+        public string? CurentFormatUse { get; set; }
+        public List<string>? ReportTypes { get; set; } // VD: ["a", "b"]
+        // ... các cột chung khác (nên để nullable)
+    }
+
+    // ==================== SERVICE ====================
+    public class CustomerAppService : ApplicationService, ICustomerAppService
+    {
+        private readonly IRepository<Customer, Guid> _customerRepository;
+        private readonly IRepository<ReportType, int> _reportTypeRepository; // đổi int -> Guid nếu ReportType dùng Guid
+
+        public CustomerAppService(
+            IRepository<Customer, Guid> customerRepository,
+            IRepository<ReportType, int> reportTypeRepository)
+        {
+            _customerRepository = customerRepository;
+            _reportTypeRepository = reportTypeRepository;
+        }
+
+        // ==================== 1. BATCH SAVE (INSERT / UPDATE / DELETE) ====================
+        public async Task BatchSaveAsync(List<DataChangeDto> changes)
+        {
+            if (changes == null || changes.Count == 0)
+                return;
+
+            var jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+
+            // 1. Lấy map ReportCode -> ReportTypeId (1 query)
+            var reportTypes = await _reportTypeRepository.GetListAsync();
+            var reportTypeMap = reportTypes.ToDictionary(x => x.ReportCode, x => x.Id);
+
+            // 2. Map Key (Guid dòng đại diện) -> CustId (1 query)
+            var representativeIds = changes
+                .Select(x => TryParseGuidKey(x.Key))
+                .Where(id => id.HasValue)
+                .Select(id => id!.Value)
+                .Distinct()
+                .ToList();
+
+            var keyToCustId = new Dictionary<Guid, string>();
+            if (representativeIds.Count > 0)
+            {
+                var repQuery = (await _customerRepository.GetQueryableAsync())
+                    .Where(x => representativeIds.Contains(x.Id))
+                    .Select(x => new { x.Id, x.CustId });
+
+                var repList = await AsyncExecuter.ToListAsync(repQuery);
+                keyToCustId = repList.ToDictionary(x => x.Id, x => x.CustId);
+            }
+
+            // 3. Load toàn bộ các dòng DB thuộc các CustId bị ảnh hưởng (1 query)
+            var affectedCustIds = keyToCustId.Values.Distinct().ToList();
+            var allExistingRows = affectedCustIds.Count > 0
+                ? await _customerRepository.GetListAsync(x => affectedCustIds.Contains(x.CustId))
+                : new List<Customer>();
+
+            var rowsByCustId = allExistingRows
+                .GroupBy(x => x.CustId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            var toDeleteAll = new List<Customer>();
+            var toUpdateAll = new HashSet<Customer>();
+            var toInsertAll = new List<Customer>();
+
+            // 4. Duyệt từng change trong e.changes
+            foreach (var change in changes)
+            {
+                var type = change.Type?.ToLowerInvariant();
+
+                switch (type)
+                {
+                    // ---------------- DELETE ----------------
+                    case "remove":
+                    {
+                        var key = TryParseGuidKey(change.Key);
+                        if (!key.HasValue) continue;
+                        if (!keyToCustId.TryGetValue(key.Value, out var custId)) continue;
+                        if (!rowsByCustId.TryGetValue(custId, out var rowsToRemove)) continue;
+
+                        toDeleteAll.AddRange(rowsToRemove);
+                        rowsByCustId.Remove(custId);
+                        break;
+                    }
+
+                    // ---------------- UPDATE ----------------
+                    case "update":
+                    {
+                        var key = TryParseGuidKey(change.Key);
+                        if (!key.HasValue || change.Data == null) continue;
+                        if (!keyToCustId.TryGetValue(key.Value, out var custId)) continue;
+                        if (!rowsByCustId.TryGetValue(custId, out var existingRows)) continue;
+
+                        var (data, changedFields) = ParseChangeData(change.Data, jsonOptions);
+                        if (data == null) continue;
+
+                        // Lấy dòng đại diện làm mẫu TRƯỚC khi xóa
+                        var templateRow = existingRows.FirstOrDefault(x => x.Id == key.Value)
+                            ?? existingRows.FirstOrDefault();
+
+                        var hasCurentFormatUse = changedFields.Contains("curentFormatUse");
+
+                        // 4a. Diff mảng ReportTypes (chỉ chạy khi user có sửa cột ReportTypes)
+                        if (changedFields.Contains("reportTypes"))
+                        {
+                            var targetReportTypeIds = (data.ReportTypes ?? new List<string>())
+                                .Where(code => !string.IsNullOrWhiteSpace(code) && reportTypeMap.ContainsKey(code))
+                                .Select(code => reportTypeMap[code])
+                                .Distinct()
+                                .ToList();
+
+                            // Xóa các dòng không còn trong mảng mới (VD: a,b,c -> a,b thì xóa c)
+                            var toDelete = existingRows
+                                .Where(x => !targetReportTypeIds.Contains(x.ReportTypeId))
+                                .ToList();
+
+                            if (toDelete.Count > 0)
+                            {
+                                toDeleteAll.AddRange(toDelete);
+                                existingRows.RemoveAll(x => toDelete.Contains(x));
+                            }
+
+                            // Thêm mới các ReportType có trong mảng mới nhưng chưa có trong DB
+                            var existingRtIds = existingRows.Select(x => x.ReportTypeId).ToHashSet();
+                            var toInsert = targetReportTypeIds
+                                .Where(rtId => !existingRtIds.Contains(rtId))
+                                .Select(rtId => new Customer
+                                {
+                                    CustId = custId,
+                                    CurentFormatUse = hasCurentFormatUse
+                                        ? data.CurentFormatUse
+                                        : templateRow?.CurentFormatUse,
+                                    ReportTypeId = rtId
+                                    // ... copy thêm các cột chung khác từ templateRow
+                                })
+                                .ToList();
+
+                            if (toInsert.Count > 0)
+                            {
+                                toInsertAll.AddRange(toInsert);
+                            }
+                        }
+
+                        // 4b. Cập nhật các cột chung cho các dòng hiện có còn lại
+                        if (hasCurentFormatUse)
+                        {
+                            foreach (var row in existingRows)
+                            {
+                                row.CurentFormatUse = data.CurentFormatUse;
+                                toUpdateAll.Add(row);
+                            }
+                        }
+
+                        // ... lặp lại pattern `if (changedFields.Contains("tenCot"))` cho các cột chung khác
+                        break;
+                    }
+
+                    // ---------------- INSERT ----------------
+                    case "insert":
+                    {
+                        if (change.Data == null) continue;
+
+                        var (data, _) = ParseChangeData(change.Data, jsonOptions);
+                        if (data == null || string.IsNullOrWhiteSpace(data.CustId)) continue;
+
+                        var targetReportTypeIds = (data.ReportTypes ?? new List<string>())
+                            .Where(code => !string.IsNullOrWhiteSpace(code) && reportTypeMap.ContainsKey(code))
+                            .Select(code => reportTypeMap[code])
+                            .Distinct()
+                            .ToList();
+
+                        var newRows = targetReportTypeIds.Select(rtId => new Customer
+                        {
+                            CustId = data.CustId,
+                            CurentFormatUse = data.CurentFormatUse,
+                            ReportTypeId = rtId
+                            // ... gán các cột chung khác từ data
+                        }).ToList();
+
+                        if (newRows.Count > 0)
+                        {
+                            toInsertAll.AddRange(newRows);
+                        }
+                        break;
+                    }
+                }
+            }
+
+            // 5. Thực thi batch (cùng nằm trong 1 UnitOfWork / Transaction của ABP)
+            if (toDeleteAll.Count > 0)
+            {
+                await _customerRepository.DeleteManyAsync(toDeleteAll, autoSave: false);
+            }
+
+            if (toUpdateAll.Count > 0)
+            {
+                await _customerRepository.UpdateManyAsync(toUpdateAll, autoSave: false);
+            }
+
+            if (toInsertAll.Count > 0)
+            {
+                await _customerRepository.InsertManyAsync(toInsertAll, autoSave: false);
+            }
+        }
+
+        // ==================== 2. APPROVAL ====================
+        public async Task ApprovalAsync(List<Guid> ids)
+        {
+            if (ids == null || ids.Count == 0)
+                return;
+
+            var representativeIds = ids.Distinct().ToList();
+
+            // 1. Map từ list Id dòng đại diện -> list CustId (1 query)
+            var custIdQuery = (await _customerRepository.GetQueryableAsync())
+                .Where(x => representativeIds.Contains(x.Id))
+                .Select(x => x.CustId)
+                .Distinct();
+
+            var custIds = await AsyncExecuter.ToListAsync(custIdQuery);
+            if (custIds.Count == 0)
+                return;
+
+            // 2. Load toàn bộ các dòng thuộc các CustId này (1 query)
+            var rowsToApprove = await _customerRepository.GetListAsync(x => custIds.Contains(x.CustId));
+            if (rowsToApprove.Count == 0)
+                return;
+
+            // 3. Kiểm tra & cập nhật trạng thái duyệt (throw sẽ tự rollback toàn bộ UoW)
+            var now = Clock.Now;
+            foreach (var row in rowsToApprove)
+            {
+                if (row.IsApproved) // hoặc row.Status == "APPROVED"
+                {
+                    throw new UserFriendlyException(
+                        $"Bản ghi của khách hàng '{row.CustId}' đã được duyệt trước đó!"
+                    );
+                }
+
+                row.IsApproved = true; // hoặc row.Status = "APPROVED";
+                row.ApprovedBy = CurrentUser.UserName;
+                row.ApprovedTime = now;
+            }
+
+            // 4. Lưu batch (cùng 1 UnitOfWork / Transaction của ABP)
+            await _customerRepository.UpdateManyAsync(rowsToApprove, autoSave: false);
+        }
+
+        // ==================== HELPERS ====================
+        private static Guid? TryParseGuidKey(object? rawKey)
+        {
+            if (rawKey == null)
+                return null;
+
+            if (rawKey is Guid g)
+                return g;
+
+            var text = rawKey is JsonElement je
+                ? (je.ValueKind == JsonValueKind.String ? je.GetString() : je.GetRawText())
+                : rawKey.ToString();
+
+            return Guid.TryParse(text, out var parsed) ? parsed : null;
+        }
+
+        private static (CustomerBatchDataDto? Data, HashSet<string> Fields) ParseChangeData(
+            object rawData,
+            JsonSerializerOptions options)
+        {
+            var json = rawData is JsonElement je
+                ? je.GetRawText()
+                : rawData.ToString() ?? "{}";
+
+            var data = JsonSerializer.Deserialize<CustomerBatchDataDto>(json, options);
+
+            using var doc = JsonDocument.Parse(json);
+            var fields = doc.RootElement.ValueKind == JsonValueKind.Object
+                ? doc.RootElement.EnumerateObject()
+                    .Select(p => p.Name)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            return (data, fields);
+        }
+    }
+}
+
+Lưu ý nhanh khi ghép vào project
+ * Nếu ReportType dùng Guid thay vì int, đổi IRepository<ReportType, int> thành IRepository<ReportType, Guid>.
+ * Trên frontend (dxDataGrid), sau khi gọi BatchSaveAsync hoặc ApprovalAsync thành công, nhớ gọi grid.refresh(true) để lưới nạp lại Id dòng đại diện mới nhất từ SQL View.
+
+</textarea>
