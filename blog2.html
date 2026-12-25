@@ -1,6 +1,59 @@
 <!DOCTYPE html><html lang="en"><head><meta charSet="utf-8"/><link rel="apple-touch-icon" sizes="512x512" href="/android-chrome-512x512.png"/><link rel="apple-touch-icon" sizes="192x192" href="/android-chrome-192x192.png"/><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"/><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"/><link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png"/><link rel="manifest" href="/site.webmanifest"/><meta name="viewport" content="width=device-width, initial-scale"/><meta property="og:image" content="/images/girl-g06b208c73_1920.jpg"/><meta name="og:title" content="Web Development Tips"/><meta name="twitter:card" content="summary_large_image"/><title>Blog - Web Development Tips</title><meta name="description" content="Blog - Web Development Tips"/></head><body>
+<textarea>
+    Dưới đây là lệnh WhereIf hoàn chỉnh để lọc theo mảng string[] ReportCodes trên cột chuỗi code1;code2;code3 — không cần cài thêm thư viện ngoài (dùng Expression thuần của .NET, chạy tốt trên EF Core + SQL Server):
+using System.Linq.Expressions;
 
-    
+// Giả sử filterDto có: public string[]? ReportCodes { get; set; }
+// Mặc định lọc OR (khớp ít nhất 1 mã). Đổi BuildReportCodePredicate thành matchAll: true nếu muốn lọc AND.
+var codes = filterDto.ReportCodes?
+    .Where(c => !string.IsNullOrWhiteSpace(c))
+    .Select(c => c.Trim())
+    .Distinct()
+    .ToArray();
+
+var query = _customerRepository.AsNoTracking()
+    .WhereIf(
+        codes is { Length: > 0 },
+        BuildReportCodePredicate(codes!, matchAll: false)
+    );
+
+Hàm helper BuildReportCodePredicate (chống match nhầm chuỗi con code1 vs code10)
+private static Expression<Func<Customer, bool>> BuildReportCodePredicate(
+    string[] codes,
+    bool matchAll = false)
+{
+    var param = Expression.Parameter(typeof(Customer), "x");
+    var prop = Expression.Property(param, nameof(Customer.ListReportCode));
+
+    // (";" + x.ListReportCode + ";")
+    var concatMethod = typeof(string).GetMethod(nameof(string.Concat), new[] { typeof(string), typeof(string), typeof(string) })!;
+    var containsMethod = typeof(string).GetMethod(nameof(string.Contains), new[] { typeof(string) })!;
+    var semi = Expression.Constant(";");
+    var notNull = Expression.NotEqual(prop, Expression.Constant(null, typeof(string)));
+    var wrapped = Expression.Call(concatMethod, semi, prop, semi);
+
+    Expression? combined = null;
+
+    foreach (var code in codes)
+    {
+        var pattern = Expression.Constant($";{code};");
+        var check = Expression.Call(wrapped, containsMethod, pattern);
+
+        combined = combined == null
+            ? check
+            : (matchAll ? Expression.AndAlso(combined, check) : Expression.OrElse(combined, check));
+    }
+
+    var body = Expression.AndAlso(notNull, combined!);
+    return Expression.Lambda<Func<Customer, bool>>(body, param);
+}
+
+Cách dùng nhanh
+ * Lọc OR (chứa ít nhất 1 mã trong mảng): matchAll: false
+ * Lọc AND (chứa đủ tất cả các mã trong mảng): matchAll: true
+ * Nếu entity của bạn khác tên Customer hoặc tên cột khác ListReportCode, chỉ cần đổi đúng 2 chỗ Customer và nameof(Customer.ListReportCode) là chạy.
+
+</textarea>
 <textarea>
     Với Html.DevExtreme().Form<FilterDto>() dùng items.AddSimpleFor(m => m.Field), ông vẫn bind thẳng vào property của FilterDto bình thường.
 Điểm mấu chốt khi FilterDto.CustAbbr là kiểu string (chứa giá trị chuỗi "ABC"), còn SelectBox dùng ValueExpr("id"):
