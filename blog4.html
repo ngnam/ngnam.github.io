@@ -1,5 +1,7 @@
-<textarea cols="100" rows="100" style="width:100vw;">
-Dưới đây là bản tổng hợp hoàn chỉnh gồm DTO, BatchSaveAsync (đủ Insert / Update / Delete), ApprovalAsync (có check đã duyệt và throw UserFriendlyException để rollback UoW), cùng các hàm helper chuẩn ABP Framework (dùng khóa chính Guid):
+<textarea cols="100" row="100" style="width:100vw;">
+
+
+Dưới đây là bản tổng hợp hoàn chỉnh nhất gồm DTO, BatchSaveAsync (đã cập nhật reportTypeMap dạng Tuple để copy CurrentStructure & NameFormatSendToCustomer), ApprovalAsync và các helper chuẩn ABP Framework:
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -49,9 +51,13 @@ namespace YourProject.Customers
 
             var jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
 
-            // 1. Lấy map ReportCode -> ReportTypeId (1 query)
+            // 1. Lấy map ReportCode -> (Id, CurrentStructure, NameFormatSendToCustomer) (1 query)
             var reportTypes = await _reportTypeRepository.GetListAsync();
-            var reportTypeMap = reportTypes.ToDictionary(x => x.ReportCode, x => x.Id);
+            var reportTypeMap = reportTypes.ToDictionary(
+                x => x.ReportCode,
+                x => (x.Id, x.CurrentStructure, x.NameFormatSendToCustomer),
+                StringComparer.OrdinalIgnoreCase
+            );
 
             // 2. Map Key (Guid dòng đại diện) -> CustId (1 query)
             var representativeIds = changes
@@ -126,11 +132,15 @@ namespace YourProject.Customers
                         // 4a. Diff mảng ReportTypes (chỉ chạy khi user có sửa cột ReportTypes)
                         if (changedFields.Contains("reportTypes"))
                         {
-                            var targetReportTypeIds = (data.ReportTypes ?? new List<string>())
-                                .Where(code => !string.IsNullOrWhiteSpace(code) && reportTypeMap.ContainsKey(code))
-                                .Select(code => reportTypeMap[code])
-                                .Distinct()
+                            var targetReportTypes = (data.ReportTypes ?? new List<string>())
+                                .Where(code => !string.IsNullOrWhiteSpace(code) && reportTypeMap.ContainsKey(code.Trim()))
+                                .Select(code => reportTypeMap[code.Trim()])
+                                .DistinctBy(x => x.Id)
                                 .ToList();
+
+                            var targetReportTypeIds = targetReportTypes
+                                .Select(x => x.Id)
+                                .ToHashSet();
 
                             // Xóa các dòng không còn trong mảng mới (VD: a,b,c -> a,b thì xóa c)
                             var toDelete = existingRows
@@ -145,15 +155,17 @@ namespace YourProject.Customers
 
                             // Thêm mới các ReportType có trong mảng mới nhưng chưa có trong DB
                             var existingRtIds = existingRows.Select(x => x.ReportTypeId).ToHashSet();
-                            var toInsert = targetReportTypeIds
-                                .Where(rtId => !existingRtIds.Contains(rtId))
-                                .Select(rtId => new Customer
+                            var toInsert = targetReportTypes
+                                .Where(rt => !existingRtIds.Contains(rt.Id))
+                                .Select(rt => new Customer
                                 {
                                     CustId = custId,
                                     CurentFormatUse = hasCurentFormatUse
                                         ? data.CurentFormatUse
                                         : templateRow?.CurentFormatUse,
-                                    ReportTypeId = rtId
+                                    ReportTypeId = rt.Id,
+                                    CurrentStructure = rt.CurrentStructure,
+                                    NameFormatSendToCustomer = rt.NameFormatSendToCustomer
                                     // ... copy thêm các cột chung khác từ templateRow
                                 })
                                 .ToList();
@@ -161,6 +173,19 @@ namespace YourProject.Customers
                             if (toInsert.Count > 0)
                             {
                                 toInsertAll.AddRange(toInsert);
+                            }
+
+                            // Đồng bộ lại CurrentStructure & NameFormatSendToCustomer cho các dòng giữ lại
+                            // (Bỏ đoạn này nếu bạn chỉ muốn copy 2 cột này khi insert mới)
+                            var rtInfoById = targetReportTypes.ToDictionary(x => x.Id);
+                            foreach (var row in existingRows)
+                            {
+                                if (rtInfoById.TryGetValue(row.ReportTypeId, out var info))
+                                {
+                                    row.CurrentStructure = info.CurrentStructure;
+                                    row.NameFormatSendToCustomer = info.NameFormatSendToCustomer;
+                                    toUpdateAll.Add(row);
+                                }
                             }
                         }
 
@@ -186,17 +211,19 @@ namespace YourProject.Customers
                         var (data, _) = ParseChangeData(change.Data, jsonOptions);
                         if (data == null || string.IsNullOrWhiteSpace(data.CustId)) continue;
 
-                        var targetReportTypeIds = (data.ReportTypes ?? new List<string>())
-                            .Where(code => !string.IsNullOrWhiteSpace(code) && reportTypeMap.ContainsKey(code))
-                            .Select(code => reportTypeMap[code])
-                            .Distinct()
+                        var targetReportTypes = (data.ReportTypes ?? new List<string>())
+                            .Where(code => !string.IsNullOrWhiteSpace(code) && reportTypeMap.ContainsKey(code.Trim()))
+                            .Select(code => reportTypeMap[code.Trim()])
+                            .DistinctBy(x => x.Id)
                             .ToList();
 
-                        var newRows = targetReportTypeIds.Select(rtId => new Customer
+                        var newRows = targetReportTypes.Select(rt => new Customer
                         {
                             CustId = data.CustId,
                             CurentFormatUse = data.CurentFormatUse,
-                            ReportTypeId = rtId
+                            ReportTypeId = rt.Id,
+                            CurrentStructure = rt.CurrentStructure,
+                            NameFormatSendToCustomer = rt.NameFormatSendToCustomer
                             // ... gán các cột chung khác từ data
                         }).ToList();
 
@@ -307,8 +334,7 @@ namespace YourProject.Customers
     }
 }
 
-Lưu ý nhanh khi ghép vào project
- * Nếu ReportType dùng Guid thay vì int, đổi IRepository<ReportType, int> thành IRepository<ReportType, Guid>.
- * Trên frontend (dxDataGrid), sau khi gọi BatchSaveAsync hoặc ApprovalAsync thành công, nhớ gọi grid.refresh(true) để lưới nạp lại Id dòng đại diện mới nhất từ SQL View.
+> Lưu ý: DistinctBy có sẵn từ .NET 6+. Nếu project của bạn dùng .NET Framework / .NET Core cũ hơn thì thay .DistinctBy(x => x.Id) bằng .GroupBy(x => x.Id).Select(g => g.First()).
 
+    
 </textarea>
